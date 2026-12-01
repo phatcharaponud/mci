@@ -526,7 +526,7 @@ function WelcomeNotice({onClose}){
               <Li><b>ห้ามบันทึก:</b> ชื่อ-นามสกุลผู้ป่วย, HN/AN, เลขบัตรประชาชน, เบอร์โทรศัพท์, ที่อยู่, ภาพที่เห็นใบหน้าหรือป้ายข้อมือ</Li>
               <Li>ให้ใช้คำอธิบายแทน เช่น <b>“ผู้ป่วยชายอายุ 27 ปี”</b> หรือ <b>“ผู้ป่วยรายหนึ่ง”</b></Li>
               <Li>ตรวจ<b>ไฟล์แนบและภาพหน้าจอ</b> (เช่น ภาพแชท Line) ว่าไม่มีข้อมูลระบุตัวบุคคล หากมีให้ปิดทับก่อนแนบ</Li>
-              <Li><b>ห้ามพิมพ์ข้อมูลผู้ป่วยในแชทน้องริ้กกี้ AI</b> เพราะข้อความจะถูกส่งไปประมวลผลที่ผู้ให้บริการภายนอก</Li>
+              <Li><b>ห้ามพิมพ์ข้อมูลผู้ป่วยในแชทน้องริ้กกี้ AI</b> เพราะข้อความจะถูกส่งไปประมวลผลที่ผู้ให้บริการภายนอก (ระบบช่วยตัดชื่อที่มีคำนำหน้า HN AN เลขบัตร เบอร์โทร ให้อัตโนมัติ แต่ตรวจจับได้ไม่ครบทุกกรณี)</Li>
               <Li>การทำ RCA มุ่งวิเคราะห์ที่ <b>“ระบบงาน”</b> ไม่ใช่ตัวบุคคล จึงไม่จำเป็นต้องระบุชื่อผู้ป่วยหรือชื่อผู้ปฏิบัติงาน</Li>
             </UL>
           </div>
@@ -539,7 +539,7 @@ function WelcomeNotice({onClose}){
                 ['ข้อมูลงานที่บันทึก','เนื้อหารายงาน RCA, ไฟล์แนบ, กำหนดการในปฏิทิน และโพสต์ในกระดานแลกเปลี่ยน'],
                 ['จัดเก็บที่ใด','Google Firebase (Cloud Firestore และ Cloud Storage)'],
                 ['ใครเข้าถึงได้','ผู้ใช้ที่ได้รับอนุมัติทุกคน “เปิดดู” รายงานได้ แต่แก้ไขได้เฉพาะผู้จัดทำ ผู้ที่ได้รับอนุมัติร่วมแก้ไข และผู้ดูแลระบบ'],
-                ['การใช้ AI','เฉพาะเมื่อคุณใช้เมนูน้องริ้กกี้ ข้อความที่พิมพ์จะถูกส่งไปประมวลผลที่ Google Gemini · การนำเข้า PDF ตามปกติไม่ส่งข้อมูลออกนอกเครื่อง'],
+                ['การใช้ AI','เฉพาะเมื่อคุณใช้น้องริ้กกี้ ข้อความจะถูกส่งไปประมวลผลที่ Google Gemini หลังระบบตัดชื่อ HN AN เลขบัตร เบอร์โทร อีเมล ออกแล้ว · PDF ที่อ่านข้อความได้ส่งเฉพาะข้อความที่ตัดแล้ว ไฟล์สแกนส่งเมื่อผู้ใช้ยืนยันเท่านั้น · การนำเข้า HRMS ตามปกติไม่ส่งข้อมูลออกนอกเครื่อง'],
                 ['วัตถุประสงค์','บริหารความเสี่ยงและพัฒนาคุณภาพบริการของโรงพยาบาล'],
                 ['ประวัติการเข้าใช้งาน','ระบบบันทึก วันเวลาที่เข้าและออกจากระบบ ชื่อผู้ใช้ และชนิดอุปกรณ์/เบราว์เซอร์ เพื่อการตรวจสอบความปลอดภัย · อ่านได้เฉพาะผู้ดูแลระบบ · ไม่ได้บันทึกหมายเลข IP และไม่ได้บันทึกว่าคุณเปิดดูรายงานฉบับใด'],
                 ['สิทธิ์ของคุณ','ขอเข้าถึง แก้ไข หรือลบข้อมูลส่วนบุคคลของคุณได้ที่งานบริหารความเสี่ยง'],
@@ -757,7 +757,8 @@ function ManualV({isAdmin,onShowNotice}){
       <Li>น้องริ้กกี้จะสรุปเหตุการณ์ วิเคราะห์ CMP + ปัจจัย 5 Tiers และ<B>ถามคำถามเพิ่ม</B>จนข้อมูลครบ</Li>
       <Li>กด <B>"📝 นำลงแบบฟอร์ม RCA"</B> ระบบกรอกแบบฟอร์มให้อัตโนมัติ พร้อมแถบเหลืองบอกช่องที่ต้องกรอกเพิ่มเอง</Li>
       <Li><B>ปุ่มลอย 🤖 ในหน้าแบบฟอร์ม</B>: กดคุยกับน้องริ้กกี้ได้ระหว่างกรอก — น้องริ้กกี้เห็นข้อมูลที่กรอกอยู่ จึงช่วยเสนอ CMP/ปัจจัย/กลยุทธ์ได้ตรงเคส</Li>
-      <Li>⚠️ AI อาจให้ข้อมูลคลาดเคลื่อน <B>ต้องตรวจสอบก่อนบันทึกทุกครั้ง</B> และไม่ควรพิมพ์ชื่อผู้ป่วย/HN ลงในแชท</Li>
+      <Li>🛡️ ก่อนส่ง ระบบ<B>ตัดชื่อที่มีคำนำหน้า HN AN เลขบัตรประชาชน เบอร์โทร อีเมล</B> ออกให้อัตโนมัติ และแสดงให้ยืนยันว่าตัดอะไรบ้าง · ไฟล์ PDF ส่งเฉพาะข้อความที่ตัดแล้ว (ไฟล์สแกนต้องกดยืนยันก่อนส่ง)</Li>
+      <Li>⚠️ AI อาจให้ข้อมูลคลาดเคลื่อน <B>ต้องตรวจสอบก่อนบันทึกทุกครั้ง</B> และไม่ควรพิมพ์ชื่อผู้ป่วย/HN ลงในแชท (ชื่อที่ไม่มีคำนำหน้าระบบอาจตรวจไม่พบ)</Li>
       <Li>น้องริ้กกี้ตอบเฉพาะเรื่องการบริหารความเสี่ยงและ RCA เท่านั้น</Li>
     </ul>},
     {icon:'📁',title:'5. รายการ RCA และการขอร่วมแก้ไข',body:<ul style={{paddingLeft:20,fontSize:14}}>
@@ -2296,6 +2297,64 @@ async function gemCall(key,contents,genCfg,sysText){
 }
 function aiBold(text){return String(text).split(/\*\*/).map((s,j)=>j%2===1?<strong key={j}>{s}</strong>:s)}
 
+// ===== กรองข้อมูลส่วนบุคคลก่อนส่งให้ AI (PDPA) =====
+// ตัดชื่อที่มีคำนำหน้า / ชื่อที่ระบุหลังคำว่า "ชื่อ" / HN, AN / เลขบัตรประชาชน / เบอร์โทร / อีเมล
+// ข้อจำกัด: ชื่อที่ไม่มีคำนำหน้าและไม่มีคำว่า "ชื่อ" นำหน้า ตรวจจับไม่ได้ทั้งหมด จึงยังต้องเตือนผู้ใช้ควบคู่กัน
+const PII_TH='ก-๎';
+const PII_TITLE='นายแพทย์|แพทย์หญิง|นางสาว|นาง|นาย|เด็กชาย|เด็กหญิง|น\\.ส\\.|ด\\.ช\\.|ด\\.ญ\\.|ทพญ\\.|ทพ\\.|นพ\\.|พญ\\.|ภก\\.|ภญ\\.|พว\\.|ผศ\\.|รศ\\.|ดร\\.|คุณ';
+// คำที่ตามหลังคำนำหน้าแล้วไม่ใช่ชื่อคน เช่น นางพยาบาล คุณภาพ นายจ้าง
+const PII_NOT_NAME=['พยาบาล','ผดุงครรภ์','ภาพ','ค่า','สมบัติ','ธรรม','ลักษณะ','ประโยชน์','วุฒิ','ครู','หมอ','แพทย์','จ้าง','ทุน','ฟ้า','หน้า','ท่าน','ผู้ป่วย','ญาติ','เจ้าหน้าที่','ครับ','ค่ะ','คะ'];
+// คำที่นำหน้า "คุณ" แล้วยังเป็นชื่อคน (คำอื่นที่ติดหน้า "คุณ" เช่น ขอบคุณ ไม่นับ)
+const PII_KHUN_BEFORE=['ผู้ป่วย','ญาติ','ผู้รับบริการ','เจ้าหน้าที่','ชื่อ','พยาบาล','แพทย์','มารดา','บิดา','สามี','ภรรยา'];
+function piiScrub(input){
+  let text=String(input||'');const hits=[];
+  const hit=(t,s)=>{hits.push({t,s:String(s).trim()})};
+  // 1) ชื่อมีคำนำหน้า
+  const reTitle=new RegExp('('+PII_TITLE+')\\s*(['+PII_TH+']{2,24})(?:\\s+(['+PII_TH+']{2,14})(?!['+PII_TH+']))?','g');
+  text=text.replace(reTitle,(m,title,first,last,off,str)=>{
+    const before=str.slice(Math.max(0,off-14),off);
+    if(title==='คุณ'&&/[ก-๎]$/.test(before)&&!PII_KHUN_BEFORE.some(w=>before.endsWith(w)))return m;
+    if(/(ทำ|ขุน|ระบ)$/.test(before))return m;
+    if(PII_NOT_NAME.some(w=>first.startsWith(w)))return m;
+    hit('ชื่อ',m);return title+'[ชื่อ]';
+  });
+  // 2) ชื่อภาษาอังกฤษมีคำนำหน้า
+  text=text.replace(/\b(Mr|Mrs|Ms|Miss|Dr)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?/g,(m,t)=>{hit('ชื่อ',m);return t+'. [ชื่อ]'});
+  // 3) ชื่อที่ระบุหลังคำว่า "ชื่อ" เช่น "ชื่อ-สกุล: ..." หรือ "ผู้ป่วยชื่อ สมชาย ใจดี"
+  text=text.replace(new RegExp('(ชื่อ\\s*-?\\s*(?:นาม)?สกุล\\s*[:：]\\s*|ชื่อ(?:ผู้ป่วย)?\\s*[:：]\\s*|ชื่อ\\s+)(?!\\[)(['+PII_TH+'A-Za-z]{2,24}(?:\\s+['+PII_TH+'A-Za-z]{2,14}(?!['+PII_TH+']))?)','g'),(m,lab,name)=>{
+    if(PII_NOT_NAME.some(w=>name.startsWith(w))||/^(เรื่อง|หน่วยงาน|โรค|ยา)/.test(name)||new RegExp('^('+PII_TITLE+')').test(name))return m;
+    hit('ชื่อ',name);return lab+'[ชื่อ]';
+  });
+  // 4) HN / AN
+  text=text.replace(/\b(HN|AN|H\.N\.|A\.N\.)\s*[.:#]?\s*\d[\d\-\/]{3,}/gi,(m,t)=>{hit(t.replace(/\./g,'').toUpperCase(),m);return t.replace(/\./g,'').toUpperCase()+' [ลบ]'});
+  // 5) เลขบัตรประชาชน 13 หลัก
+  text=text.replace(/\b\d[- ]?\d{4}[- ]?\d{5}[- ]?\d{2}[- ]?\d\b/g,m=>{hit('เลขบัตร',m);return '[เลขบัตร]'});
+  // 6) เบอร์โทรศัพท์
+  text=text.replace(/\b0\d{1,2}[- ]?\d{3}[- ]?\d{3,4}\b/g,m=>{hit('เบอร์โทร',m);return '[เบอร์โทร]'});
+  // 7) อีเมล
+  text=text.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,m=>{hit('อีเมล',m);return '[อีเมล]'});
+  return{text,hits};
+}
+// กล่องแสดงสิ่งที่จะถูกตัดออก ให้ผู้ใช้ยืนยันก่อนส่ง
+function PiiConfirm({hits,onSend,onCancel,compact}){
+  const show=hits.slice(0,8);
+  return(
+    <div style={{background:'#fff8e1',border:'1.5px solid #f0b429',borderRadius:10,padding:compact?'8px 10px':'10px 14px',marginBottom:8,fontSize:compact?12:13}}>
+      <div style={{fontWeight:700,color:'#8a5a00',marginBottom:4}}>🛡️ ระบบจะตัดข้อมูลส่วนบุคคล {hits.length} รายการ ก่อนส่งให้ AI</div>
+      <ul style={{margin:'0 0 6px',paddingLeft:18,color:'#5c4200'}}>
+        {show.map((h,i)=><li key={i}><b>{h.t}:</b> <span style={{textDecoration:'line-through'}}>{h.s.length>40?h.s.slice(0,40)+'…':h.s}</span></li>)}
+        {hits.length>show.length&&<li>และอีก {hits.length-show.length} รายการ</li>}
+      </ul>
+      <div style={{color:'#7a6a3a',marginBottom:6}}>ตรวจจับได้เฉพาะชื่อที่มีคำนำหน้าหรือระบุหลังคำว่า "ชื่อ" กรุณาตรวจข้อความอีกครั้ง</div>
+      <div style={{display:'flex',gap:6,justifyContent:'flex-end'}}>
+        <button className="btn btn-w btn-sm" onClick={onCancel}>✏️ กลับไปแก้ไข</button>
+        <button className="btn btn-p btn-sm" onClick={onSend}>ส่ง (ตัดข้อมูลแล้ว) ➤</button>
+      </div>
+    </div>
+  );
+}
+const PII_SCAN_WARN='ไฟล์นี้เป็นภาพสแกน ระบบอ่านข้อความไม่ได้ จึงตัดชื่อ HN หรือเลขบัตรประชาชนออกให้ไม่ได้\n\nถ้าส่ง ไฟล์ทั้งไฟล์จะถูกส่งไปยัง AI (Google Gemini) ตามที่เป็นอยู่\n\nแนะนำ: กด "ยกเลิก" แล้วพิมพ์สรุปเหตุการณ์แทน โดยไม่ระบุตัวบุคคล\n\nยืนยันส่งทั้งไฟล์หรือไม่?';
+
 // ===== นำเข้าข้อมูลจากไฟล์ HRMS (Export IR) =====
 const HRMS_SYS=`คุณคือตัวแยกข้อมูล (data extractor) สำหรับแบบรายงานอุบัติการณ์ของระบบ HRMS โรงพยาบาล
 หน้าที่: อ่านเอกสารที่ได้รับ แล้วดึงข้อมูลออกมาเป็น JSON ตามโครงสร้างที่กำหนดเท่านั้น
@@ -2490,6 +2549,7 @@ function HrmsImport({onClose,geminiKey,onApply,existingCodes}){
       sErr('ไฟล์นี้อ่านข้อความโดยตรงไม่ได้ (น่าจะเป็นไฟล์สแกนเป็นรูปภาพ) หากต้องการให้ AI ช่วยอ่าน กรุณาให้ผู้ดูแลระบบตั้งค่า Gemini API Key หรือใช้วิธี "วางข้อความ" แทน');
       return;
     }
+    if(!confirm(PII_SCAN_WARN)){sBusy(false);sErr('ยกเลิกแล้ว ไฟล์ไม่ได้ถูกส่งให้ AI — กรอกข้อมูลเองหรือใช้ปุ่ม "วางข้อความ" แทน');return}
     try{
       const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(file)});
       const spec=HRMS_FIELDS.map(f=>'"'+f.k+'": "'+f.from+'"').join(', ');
@@ -2587,27 +2647,41 @@ function HrmsImport({onClose,geminiKey,onApply,existingCodes}){
 function AiChatV({geminiKey,isAdmin,onApply}){
   const[msgs,sMsgs]=useState([{role:'model',text:'สวัสดีครับ 🙏 ผมน้องริ้กกี้ ผู้ช่วย AI วิเคราะห์สาเหตุราก (RCA)\n\nคุณสามารถ:\n• พิมพ์เล่าเหตุการณ์/อุบัติการณ์ที่ต้องการวิเคราะห์ หรือ\n• แนบไฟล์ PDF รายงานเหตุการณ์ (ไม่เกิน 10 MB)\n\nผมจะช่วยวิเคราะห์ CMP และปัจจัยสาเหตุ 5 Tiers พร้อมถามข้อมูลเพิ่มเติมจนครบ จากนั้นกดปุ่ม "📝 นำลงแบบฟอร์ม RCA" เพื่อกรอกแบบฟอร์มให้อัตโนมัติได้เลยครับ'}]);
   const[inp,sInp]=useState('');
-  const[pdf,sPdf]=useState(null);
+  const[pdf,sPdf]=useState(null);   // {name,text} อ่านในเครื่อง หรือ {name,data,scanned} ไฟล์สแกน
+  const[pend,sPend]=useState(null);  // รอผู้ใช้ยืนยันการตัดข้อมูลส่วนบุคคล
   const[busy,sBusy]=useState(false);
   const endRef=useRef(null);
   const fileRef=useRef(null);
   useEffect(()=>{if(endRef.current)endRef.current.scrollIntoView({behavior:'smooth'})},[msgs,busy]);
 
-  const callAI=(history,genCfg)=>gemCall(geminiKey,history.map(m=>({role:m.role==='model'?'model':'user',parts:[...(m.pdf?[{inline_data:{mime_type:'application/pdf',data:m.pdf.data}}]:[]),{text:m.text||''}]})),genCfg);
+  // ส่งเฉพาะข้อความที่ตัดข้อมูลส่วนบุคคลแล้ว (ไฟล์สแกนส่งทั้งไฟล์เมื่อผู้ใช้ยืนยันแล้วเท่านั้น)
+  const callAI=(history,genCfg)=>gemCall(geminiKey,history.map(m=>({role:m.role==='model'?'model':'user',parts:[...(m.pdf&&m.pdf.data?[{inline_data:{mime_type:'application/pdf',data:m.pdf.data}}]:[]),{text:(m.text||'')+(m.fileText?'\n\n[เนื้อหาจากไฟล์ '+(m.fileName||'PDF')+']\n'+m.fileText:'')}]})),genCfg);
 
-  const hFile=(e)=>{
+  const hFile=async(e)=>{
     const f=e.target.files[0];e.target.value='';
     if(!f)return;
     if(f.type!=='application/pdf'){alert('รองรับเฉพาะไฟล์ PDF');return}
     if(f.size>10*1024*1024){alert('ไฟล์ต้องไม่เกิน 10 MB');return}
+    sBusy(true);
+    let text='';
+    try{text=await pdfToText(f)}catch(err){console.warn('pdf read failed',err)}
+    sBusy(false);
+    // อ่านข้อความได้ = ส่งเฉพาะข้อความ (ตัดข้อมูลส่วนบุคคลได้) ไม่ส่งตัวไฟล์
+    if(text.replace(/\s/g,'').length>80){sPdf({name:f.name,text});return}
+    if(!confirm(PII_SCAN_WARN))return;
     const r=new FileReader();
-    r.onload=()=>sPdf({name:f.name,data:String(r.result).split(',')[1]});
+    r.onload=()=>sPdf({name:f.name,data:String(r.result).split(',')[1],scanned:true});
     r.readAsDataURL(f);
   };
 
-  const hSend=async()=>{
+  const hSend=async(confirmed)=>{
     if(busy||(!inp.trim()&&!pdf))return;
-    const um={role:'user',text:inp.trim()||'ช่วยวิเคราะห์เหตุการณ์จากไฟล์ PDF ที่แนบมา',pdf,fileName:pdf?pdf.name:null};
+    const a=piiScrub(inp.trim()||'ช่วยวิเคราะห์เหตุการณ์จากไฟล์ PDF ที่แนบมา');
+    const b=pdf&&pdf.text?piiScrub(pdf.text):{text:'',hits:[]};
+    const hits=[...a.hits,...b.hits];
+    if(hits.length&&confirmed!==true){sPend({hits});return}
+    sPend(null);
+    const um={role:'user',text:a.text,fileText:b.text||null,pdf:pdf&&pdf.data?{data:pdf.data}:null,fileName:pdf?pdf.name:null,fileMode:pdf?(pdf.scanned?'scan':'text'):null,piiCount:hits.length};
     const next=[...msgs,um];
     sMsgs(next);sInp('');sPdf(null);sBusy(true);
     try{
@@ -2650,8 +2724,9 @@ function AiChatV({geminiKey,isAdmin,onApply}){
         {msgs.map((m,i)=>(
           <div key={i} style={{display:'flex',justifyContent:m.role==='user'?'flex-end':'flex-start',marginBottom:12}}>
             <div style={{maxWidth:'75%',padding:'10px 14px',borderRadius:m.role==='user'?'14px 14px 4px 14px':'14px 14px 14px 4px',background:m.role==='user'?'var(--primary)':'#fff',color:m.role==='user'?'#fff':'var(--text)',boxShadow:'0 1px 3px rgba(0,0,0,0.1)',fontSize:14,whiteSpace:'pre-wrap',wordBreak:'break-word'}}>
-              {m.fileName&&<div style={{fontSize:12,opacity:0.85,marginBottom:4}}>📎 {m.fileName}</div>}
+              {m.fileName&&<div style={{fontSize:12,opacity:0.85,marginBottom:4}}>📎 {m.fileName} {m.fileMode==='text'?'(ส่งเฉพาะข้อความ)':m.fileMode==='scan'?'(ไฟล์สแกน ส่งทั้งไฟล์)':''}</div>}
               {aiBold(m.text)}
+              {m.piiCount>0&&<div style={{fontSize:11,opacity:0.85,marginTop:4}}>🛡️ ตัดข้อมูลส่วนบุคคล {m.piiCount} รายการก่อนส่ง AI</div>}
             </div>
           </div>
         ))}
@@ -2661,15 +2736,16 @@ function AiChatV({geminiKey,isAdmin,onApply}){
         <div ref={endRef}></div>
       </div>
       <div style={{padding:12,background:'#fff',borderTop:'1px solid var(--border)'}}>
-        {pdf&&<div style={{fontSize:12,marginBottom:6,color:'var(--primary)'}}>📎 {pdf.name} <span style={{color:'#e74c3c',cursor:'pointer',fontWeight:700}} onClick={()=>sPdf(null)}>✕ เอาออก</span></div>}
+        {pend&&<PiiConfirm hits={pend.hits} onSend={()=>hSend(true)} onCancel={()=>sPend(null)}/>}
+        {pdf&&<div style={{fontSize:12,marginBottom:6,color:'var(--primary)'}}>📎 {pdf.name} {pdf.scanned?<span style={{color:'#c0392b'}}>(ไฟล์สแกน จะส่งทั้งไฟล์)</span>:<span style={{color:'#1e8449'}}>(อ่านในเครื่อง ส่งเฉพาะข้อความที่ตัดข้อมูลส่วนบุคคลแล้ว)</span>} <span style={{color:'#e74c3c',cursor:'pointer',fontWeight:700}} onClick={()=>sPdf(null)}>✕ เอาออก</span></div>}
         <div style={{display:'flex',gap:8,alignItems:'flex-end'}}>
           <input type="file" accept="application/pdf" ref={fileRef} style={{display:'none'}} onChange={hFile}/>
           <button className="btn btn-o btn-sm" title="แนบไฟล์ PDF" onClick={()=>fileRef.current&&fileRef.current.click()} disabled={busy}>📎 PDF</button>
-          <textarea value={inp} onChange={e=>sInp(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();hSend()}}} placeholder="พิมพ์เล่าเหตุการณ์ หรือถามเกี่ยวกับการบริหารความเสี่ยง... (Enter = ส่ง, Shift+Enter = ขึ้นบรรทัดใหม่)" rows={2} style={{flex:1,padding:'8px 12px',border:'1.5px solid var(--border)',borderRadius:8,fontSize:14,fontFamily:'inherit',resize:'none'}} disabled={busy}/>
-          <button className="btn btn-p btn-sm" onClick={hSend} disabled={busy||(!inp.trim()&&!pdf)}>ส่ง ➤</button>
+          <textarea value={inp} onChange={e=>sInp(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();hSend()}}} onInput={()=>{if(pend)sPend(null)}} placeholder="พิมพ์เล่าเหตุการณ์ หรือถามเกี่ยวกับการบริหารความเสี่ยง... (Enter = ส่ง, Shift+Enter = ขึ้นบรรทัดใหม่)" rows={2} style={{flex:1,padding:'8px 12px',border:'1.5px solid var(--border)',borderRadius:8,fontSize:14,fontFamily:'inherit',resize:'none'}} disabled={busy}/>
+          <button className="btn btn-p btn-sm" onClick={()=>hSend()} disabled={busy||(!inp.trim()&&!pdf)}>ส่ง ➤</button>
         </div>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginTop:8}}>
-          <span style={{fontSize:11,color:'var(--text-light)'}}>AI อาจให้ข้อมูลคลาดเคลื่อน กรุณาตรวจสอบก่อนบันทึกลงแบบฟอร์มทุกครั้ง</span>
+          <span style={{fontSize:11,color:'var(--text-light)'}}>🛡️ ระบบตัดชื่อ HN เลขบัตร เบอร์โทร ก่อนส่ง AI · AI อาจคลาดเคลื่อน ตรวจสอบก่อนบันทึกทุกครั้ง</span>
           <div style={{display:'flex',gap:6}}>
             <button className="btn btn-w btn-sm" onClick={()=>{if(confirm('ล้างบทสนทนาทั้งหมด?'))sMsgs(msgs.slice(0,1))}} disabled={busy}>🗑 ล้างแชท</button>
             <button className="btn btn-s btn-sm" onClick={hToForm} disabled={busy}>📝 นำลงแบบฟอร์ม RCA</button>
@@ -2685,6 +2761,7 @@ function AiFloat({geminiKey,fd}){
   const[open,sOpen]=useState(false);
   const[msgs,sMsgs]=useState([{role:'model',text:'สวัสดีครับ 🙏 ผมน้องริ้กกี้ ผมเห็นข้อมูลที่คุณกำลังกรอกในแบบฟอร์มนี้ ถามได้เลย เช่น\n- ช่วยเสนอ CMP จากเหตุการณ์นี้\n- ปัจจัยสาเหตุ Tier ไหนน่าจะเกี่ยวข้อง\n- ช่วยเสนอกลยุทธ์แก้ไขและตัวชี้วัด'}]);
   const[inp,sInp]=useState('');
+  const[pend,sPend]=useState(null);
   const[busy,sBusy]=useState(false);
   const endRef=useRef(null);
   useEffect(()=>{if(open&&endRef.current)endRef.current.scrollIntoView({behavior:'smooth'})},[msgs,busy,open]);
@@ -2699,14 +2776,18 @@ function AiFloat({geminiKey,fd}){
       +'\nปัจจัยสาเหตุที่เลือกไว้:\n'+(tiers||'-');
   };
 
-  const send=async(text)=>{
+  const send=async(text,confirmed)=>{
     const t=String(text||'').trim();
     if(busy||!t)return;
-    const next=[...msgs,{role:'user',text:t}];
+    const sc=piiScrub(t);
+    if(sc.hits.length&&confirmed!==true){sPend({hits:sc.hits,text:t});return}
+    sPend(null);
+    const next=[...msgs,{role:'user',text:sc.text,piiCount:sc.hits.length}];
     sMsgs(next);sInp('');sBusy(true);
     try{
       const contents=[
-        {role:'user',parts:[{text:ctx()}]},
+        // ข้อมูลในแบบฟอร์มก็ตัดข้อมูลส่วนบุคคลก่อนส่งเช่นกัน
+        {role:'user',parts:[{text:piiScrub(ctx()).text}]},
         {role:'model',parts:[{text:'รับทราบข้อมูลในแบบฟอร์มแล้วครับ มีอะไรให้ช่วยวิเคราะห์บ้างครับ'}]},
         ...next.map(m=>({role:m.role==='model'?'model':'user',parts:[{text:m.text}]}))
       ];
@@ -2730,6 +2811,7 @@ function AiFloat({geminiKey,fd}){
             <div key={i} style={{display:'flex',justifyContent:m.role==='user'?'flex-end':'flex-start',marginBottom:10}}>
               <div style={{maxWidth:'85%',padding:'8px 12px',borderRadius:m.role==='user'?'12px 12px 4px 12px':'12px 12px 12px 4px',background:m.role==='user'?'var(--primary)':'#fff',color:m.role==='user'?'#fff':'var(--text)',boxShadow:'0 1px 3px rgba(0,0,0,0.1)',fontSize:13,whiteSpace:'pre-wrap',wordBreak:'break-word'}}>
                 {aiBold(m.text)}
+                {m.piiCount>0&&<div style={{fontSize:10.5,opacity:0.85,marginTop:3}}>🛡️ ตัดข้อมูลส่วนบุคคล {m.piiCount} รายการก่อนส่ง</div>}
               </div>
             </div>
           ))}
@@ -2737,11 +2819,13 @@ function AiFloat({geminiKey,fd}){
           <div ref={endRef}></div>
         </div>
         <div style={{padding:'8px 10px',borderTop:'1px solid var(--border)',background:'#fff'}}>
+          {pend&&<PiiConfirm compact hits={pend.hits} onSend={()=>send(pend.text,true)} onCancel={()=>sPend(null)}/>}
+          <div style={{fontSize:10.5,color:'var(--text-light)',marginBottom:6}}>🛡️ ข้อความและข้อมูลในแบบฟอร์มจะถูกตัดชื่อ HN เลขบัตร เบอร์โทร ก่อนส่ง AI</div>
           <div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:8}}>
             {QUICK.map(q=><button key={q} onClick={()=>send(q)} disabled={busy} style={{fontSize:11,padding:'4px 10px',border:'1px solid var(--primary)',borderRadius:12,background:'#f0f7ff',color:'var(--primary)',cursor:'pointer',fontFamily:'inherit'}}>{q}</button>)}
           </div>
           <div style={{display:'flex',gap:6}}>
-            <textarea value={inp} onChange={e=>sInp(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send(inp)}}} placeholder="ถามเกี่ยวกับเคสนี้..." rows={1} style={{flex:1,padding:'7px 10px',border:'1.5px solid var(--border)',borderRadius:8,fontSize:13,fontFamily:'inherit',resize:'none'}} disabled={busy}/>
+            <textarea value={inp} onChange={e=>{sInp(e.target.value);if(pend)sPend(null)}} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send(inp)}}} placeholder="ถามเกี่ยวกับเคสนี้..." rows={1} style={{flex:1,padding:'7px 10px',border:'1.5px solid var(--border)',borderRadius:8,fontSize:13,fontFamily:'inherit',resize:'none'}} disabled={busy}/>
             <button className="btn btn-p btn-sm" onClick={()=>send(inp)} disabled={busy||!inp.trim()}>➤</button>
           </div>
         </div>

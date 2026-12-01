@@ -2030,8 +2030,9 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
           </div>
         </div>
       ):board}
-      <GuideModal/>
-      <Modal/>
+      {/* เรียกเป็นฟังก์ชัน ไม่ใช่ <Modal/> — ถ้าเป็นคอมโพเนนต์ที่สร้างใหม่ทุกครั้ง React จะสร้างหน้าต่างใหม่ทุกครั้งที่พิมพ์ ทำให้ช่องพิมพ์หลุดโฟกัส */}
+      {GuideModal()}
+      {Modal()}
     </>
   );
 }

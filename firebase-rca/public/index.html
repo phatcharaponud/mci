@@ -1542,6 +1542,80 @@ function AutoTA({value,onChange,placeholder,dep,style}){
     style={{width:'100%',border:'none',background:'transparent',fontFamily:'inherit',resize:'none',overflow:'hidden',display:'block',...style}}/>;
 }
 
+// ===== ตัวหาเส้นทางลูกศรบนไวท์บอร์ด: เส้นตั้งฉากที่อ้อมกล่องทุกกล่อง =====
+// สร้างกริดจากขอบกล่อง (เว้นระยะ pad) และเส้นกึ่งกลางช่องว่างระหว่างกล่อง
+// แล้วหาเส้นทางที่สั้นและหักมุมน้อยที่สุดด้วย Dijkstra โดยห้ามผ่านกล่อง
+function wbMakeRouter(obs,bnd,pad,must){
+  const R=obs.map(o=>({l:o.l-pad,t:o.t-pad,r:o.r+pad,b:o.b+pad}));
+  const axis=(raw,mustV,lo,hi)=>{
+    raw=raw.filter(v=>v>=lo&&v<=hi).sort((a,b)=>a-b);
+    let u=[];raw.forEach(v=>{if(!u.length||v-u[u.length-1]>6)u.push(v)});
+    const m=[];for(let i=0;i<u.length;i++){m.push(u[i]);if(i<u.length-1&&u[i+1]-u[i]>14)m.push((u[i]+u[i+1])/2)}
+    const mv=mustV.filter(v=>v>=lo&&v<=hi);
+    const out=m.filter(v=>!mv.some(x=>Math.abs(x-v)<=6)).concat(mv).sort((a,b)=>a-b);
+    return out.filter((v,i)=>i===0||v!==out[i-1]);
+  };
+  const xs=axis([bnd.l,bnd.r].concat(...R.map(o=>[o.l,o.r])),must.map(p=>p.x),bnd.l,bnd.r);
+  const ys=axis([bnd.t,bnd.b].concat(...R.map(o=>[o.t,o.b])),must.map(p=>p.y),bnd.t,bnd.b);
+  const nx=xs.length,ny=ys.length,N=nx*ny;
+  if(N>90000)return null;
+  // ช่วงกริดที่ผ่านกล่อง = ห้ามใช้
+  const hB=new Uint8Array(N),vB=new Uint8Array(N);
+  for(let iy=0;iy<ny;iy++)for(let ix=0;ix<nx;ix++){
+    const x=xs[ix],y=ys[iy],i=iy*nx+ix;
+    if(ix<nx-1){const x1=xs[ix+1];for(const o of R)if(o.t<y&&y<o.b&&o.l<x1&&o.r>x){hB[i]=1;break}}
+    if(iy<ny-1){const y1=ys[iy+1];for(const o of R)if(o.l<x&&x<o.r&&o.t<y1&&o.b>y){vB[i]=1;break}}
+  }
+  const used=new Map(); // ช่วงที่เส้นอื่นใช้แล้ว -> ปลายทางของเส้นนั้น
+  const BEND=36, DX=[1,0,-1,0], DY=[0,1,0,-1];
+  const route=(s,e,tgt)=>{
+    const sx=xs.indexOf(s.x),sy=ys.indexOf(s.y),ex=xs.indexOf(e.x),ey=ys.indexOf(e.y);
+    if(sx<0||sy<0||ex<0||ey<0)return null;
+    const S=N*4,dist=new Float64Array(S).fill(Infinity),prev=new Int32Array(S).fill(-1);
+    const hk=[],hv=[];
+    const push=(k,v)=>{hk.push(k);hv.push(v);let i=hk.length-1;while(i>0){const p=(i-1)>>1;if(hv[p]<=hv[i])break;[hk[p],hk[i]]=[hk[i],hk[p]];[hv[p],hv[i]]=[hv[i],hv[p]];i=p}};
+    const pop=()=>{const k=hk[0],v=hv[0],lk=hk.pop(),lv=hv.pop();if(hk.length){hk[0]=lk;hv[0]=lv;let i=0;for(;;){const a=2*i+1,b=a+1;let m=i;if(a<hk.length&&hv[a]<hv[m])m=a;if(b<hk.length&&hv[b]<hv[m])m=b;if(m===i)break;[hk[m],hk[i]]=[hk[i],hk[m]];[hv[m],hv[i]]=[hv[i],hv[m]];i=m}}return[k,v]};
+    const st=(sy*nx+sx)*4+1;dist[st]=0;push(st,0);
+    const goal=ey*nx+ex;let best=Infinity,bestS=-1;
+    while(hk.length){
+      const[k,v]=pop();
+      if(v>dist[k]||v>=best)continue;
+      const node=k>>2,dir=k&3,ix=node%nx,iy=(node-ix)/nx;
+      if(node===goal){const t=v+(dir!==1?BEND:0);if(t<best){best=t;bestS=k}continue}
+      for(let d=0;d<4;d++){
+        if(d===((dir+2)&3))continue;
+        const jx=ix+DX[d],jy=iy+DY[d];
+        if(jx<0||jy<0||jx>=nx||jy>=ny)continue;
+        let ek;
+        if(d===0){if(hB[node])continue;ek='h'+node}
+        else if(d===2){const n2=iy*nx+jx;if(hB[n2])continue;ek='h'+n2}
+        else if(d===1){if(vB[node])continue;ek='v'+node}
+        else{const n2=jy*nx+ix;if(vB[n2])continue;ek='v'+n2}
+        const len=Math.abs(xs[jx]-xs[ix])+Math.abs(ys[jy]-ys[iy]);
+        const u=used.get(ek);
+        const c=v+len+(d!==dir?BEND:0)+(u&&!u.has(tgt)?len*8+80:0);
+        const nk=(jy*nx+jx)*4+d;
+        if(c<dist[nk]){dist[nk]=c;prev[nk]=k;push(nk,c)}
+      }
+    }
+    if(bestS<0)return null;
+    const pts=[];let k=bestS;
+    while(k>=0){const node=k>>2,ix=node%nx,iy=(node-ix)/nx;pts.push({x:xs[ix],y:ys[iy],ix,iy});k=prev[k]}
+    pts.reverse();
+    for(let i=1;i<pts.length;i++){
+      const a=pts[i-1],b=pts[i];let ek;
+      if(a.iy===b.iy)ek='h'+(a.iy*nx+Math.min(a.ix,b.ix));else ek='v'+(Math.min(a.iy,b.iy)*nx+a.ix);
+      if(!used.has(ek))used.set(ek,new Set());used.get(ek).add(tgt);
+    }
+    // ตัดจุดที่อยู่บนเส้นตรงเดียวกันออก
+    const out=[pts[0]];
+    for(let i=1;i<pts.length-1;i++){const a=out[out.length-1],b=pts[i],c=pts[i+1];if((a.x===b.x&&b.x===c.x)||(a.y===b.y&&b.y===c.y))continue;out.push(b)}
+    if(pts.length>1)out.push(pts[pts.length-1]);
+    return out;
+  };
+  return{route};
+}
+
 function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
   const[full,sFull]=useState(false);
   const[dtl,sDtl]=useState(null);        // {gi,ei} กล่องรายละเอียด
@@ -1657,14 +1731,15 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);
   };
 
-  // คำนวณเส้นลูกศร - จุดเริ่ม/จุดจบอยู่นอกกรอบกล่อง เส้นวิ่งตามขอบแถวและอ้อมข้างกล่อง
+  // คำนวณเส้นลูกศร - ออกจากใต้กล่องต้นทาง เข้าทางด้านบนกล่องปลายทาง และอ้อมกล่องอื่นทั้งหมด
   useEffect(()=>{
     const compute=()=>{
       const root=boardRef.current;
       if(!root){sLines([]);return}
       const rr=root.getBoundingClientRect();
       const k=scale||1;
-      const rel=el=>{const r=el.getBoundingClientRect();return{left:(r.left-rr.left)/k,right:(r.right-rr.left)/k,top:(r.top-rr.top)/k,bottom:(r.bottom-rr.top)/k,cx:(r.left-rr.left+r.width/2)/k}};
+      const rel=el=>{const r=el.getBoundingClientRect();return{left:(r.left-rr.left)/k,right:(r.right-rr.left)/k,top:(r.top-rr.top)/k,bottom:(r.bottom-rr.top)/k,cx:Math.round((r.left-rr.left+r.width/2)/k)}};
+      // เส้นทางสำรอง (กรณีหาทางอ้อมไม่ได้ เช่น กล่องเต็มแถว)
       const mkPath=(fr,tr2,b1)=>{
         const x1=fr.cx,y1=fr.bottom,x2=tr2.cx,y2=tr2.top;
         if(Math.abs(x2-x1)<26)return`M ${x1} ${y1} L ${x2} ${y2}`;
@@ -1672,17 +1747,16 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
         const ym=y2-7;
         return`M ${x1} ${y1} L ${x1} ${b1} L ${xv} ${b1} L ${xv} ${ym} L ${x2} ${ym} L ${x2} ${y2}`;
       };
-      const ls=[];
+      const reqs=[];
       (fd.ta||[]).forEach((g,gi)=>{(g.entries||[]).forEach((e,ei)=>{
         if(!e.linkedTo)return;
         const fromE=boxRefs.current['t-'+gi+'-'+ei];
-        let toBox=null;
-        if(e.linkedTo.type==='cmp')toBox=boxRefs.current['c-'+e.linkedTo.index];
-        else{const tgi=TD.findIndex(x=>x.id===e.linkedTo.tierId);toBox=boxRefs.current['t-'+tgi+'-'+e.linkedTo.entryIndex]}
+        let toBox=null,tgt='';
+        if(e.linkedTo.type==='cmp'){toBox=boxRefs.current['c-'+e.linkedTo.index];tgt='c-'+e.linkedTo.index}
+        else{const tgi=TD.findIndex(x=>x.id===e.linkedTo.tierId);tgt='t-'+tgi+'-'+e.linkedTo.entryIndex;toBox=boxRefs.current[tgt]}
         const rowEl=boxRefs.current['row-'+TD[gi].tier];
         if(!fromE||!toBox||!rowEl||!fromE.isConnected||!toBox.isConnected)return;
-        const fe=rel(fromE),tb=rel(toBox);
-        ls.push({d:mkPath({cx:fe.cx,bottom:fe.bottom+4},{cx:tb.cx,top:tb.top-4,left:tb.left,right:tb.right},rel(rowEl).bottom-1),c:'#1f2d3d'});
+        reqs.push({fe:rel(fromE),tb:rel(toBox),row:rel(rowEl),tgt,c:'#1f2d3d'});
       })});
       (fd.cmps||[]).forEach((c,i)=>{
         if(!c.step)return;
@@ -1690,9 +1764,31 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
         if(si<0)return;
         const from=boxRefs.current['c-'+i],to=boxRefs.current['f-'+si],rowEl=boxRefs.current['row-cmp'];
         if(!from||!to||!rowEl||!from.isConnected||!to.isConnected)return;
-        const fb=rel(from),tb=rel(to);
-        ls.push({d:mkPath({cx:fb.cx,bottom:fb.bottom+4},{cx:tb.cx,top:tb.top-4,left:tb.left,right:tb.right},rel(rowEl).bottom-1),c:'#1e8449'});
+        reqs.push({fe:rel(from),tb:rel(to),row:rel(rowEl),tgt:'f-'+si,c:'#1e8449'});
       });
+      // สิ่งกีดขวาง = กล่องทุกกล่องและปุ่มบนกระดาน
+      const obs=[...root.querySelectorAll('[data-wbo]')].map(el=>{const r=rel(el);return{l:r.left,t:r.top,r:r.right,b:r.bottom}}).filter(o=>o.r>o.l&&o.b>o.t);
+      const bnd={l:LABEL_W+6,t:3,r:Math.floor(rr.width/k)-4,b:Math.floor(rr.height/k)-3};
+      const paths=new Array(reqs.length).fill(null);
+      // ลองเว้นระยะจากกล่องกว้างก่อน ถ้าไม่มีทางผ่านค่อยลดระยะ
+      for(const pad of [7,3]){
+        const todo=reqs.map((r,i)=>i).filter(i=>!paths[i]);
+        if(!todo.length)break;
+        const stub=pad+4;
+        const ends=todo.map(i=>{const r=reqs[i];return{s:{x:r.fe.cx,y:Math.round(r.fe.bottom+stub)},e:{x:r.tb.cx,y:Math.round(r.tb.top-stub)}}});
+        let router=null;
+        try{router=wbMakeRouter(obs,bnd,pad,[].concat(...ends.map(p=>[p.s,p.e])))}catch(err){router=null}
+        if(!router)continue;
+        // เส้นที่ยาวกว่าเลือกทางก่อน เส้นสั้นจะได้แทรกตามช่องที่เหลือ
+        const order=todo.map((i,j)=>({i,j})).sort((a,b)=>(reqs[b.i].tb.top-reqs[b.i].fe.bottom)-(reqs[a.i].tb.top-reqs[a.i].fe.bottom));
+        order.forEach(({i,j})=>{
+          const r=reqs[i],p=router.route(ends[j].s,ends[j].e,r.tgt);
+          if(!p)return;
+          const pts=[{x:r.fe.cx,y:r.fe.bottom+3}].concat(p.map(q=>({x:q.x,y:q.y})),[{x:r.tb.cx,y:r.tb.top-3}]);
+          paths[i]='M '+pts.map(q=>q.x+' '+q.y).join(' L ');
+        });
+      }
+      const ls=reqs.map((r,i)=>({d:paths[i]||mkPath({cx:r.fe.cx,bottom:r.fe.bottom+4},{cx:r.tb.cx,top:r.tb.top-4,left:r.tb.left,right:r.tb.right},r.row.bottom-1),c:r.c}));
       sLines(ls);
     };
     const t=setTimeout(compute,60);
@@ -1789,11 +1885,11 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
               <div style={{fontWeight:800,fontSize:17,color:'#1f2d3d'}}>{row.name}</div>
               <div style={{fontSize:13,color:'#2e6fb7',lineHeight:1.45}}>{row.sub}</div>
             </div>
-            <div style={{flex:1,padding:10,display:'flex',flexWrap:'wrap',gap:10,justifyContent:'center',alignItems:'center',alignContent:'center'}}>
+            <div style={{flex:1,padding:'10px 10px 34px',display:'flex',flexWrap:'wrap',gap:10,justifyContent:'center',alignItems:'center',alignContent:'center'}}>
               {rowGroups(row.t).map(({g,gi})=>{
                 const grp=fd.ta[gi]||{};const entries=grp.entries||[];
                 if(!grp.en)return(
-                  <div key={g.id} onClick={()=>{if(!linkFrom){uT(gi,'en',true);sTick(x=>x+1)}}} title="คลิกเพื่อเปิดองค์ประกอบนี้"
+                  <div key={g.id} data-wbo="1" onClick={()=>{if(!linkFrom){uT(gi,'en',true);sTick(x=>x+1)}}} title="คลิกเพื่อเปิดองค์ประกอบนี้"
                     style={{border:'1.5px dashed #a9bed6',borderRadius:10,padding:'12px 18px',fontSize:15,fontWeight:700,color:'#6b8299',opacity:0.55,cursor:'pointer',background:'#f4f8fd'}}>{shortName(g)}</div>
                 );
                 return(
@@ -1801,7 +1897,7 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
                     {entries.map((e,ei)=>{
                       const key='t-'+gi+'-'+ei, w=widths[key]||W_TIER;
                       return(
-                      <div key={ei} ref={el=>{boxRefs.current[key]=el}}
+                      <div key={ei} data-wbo="1" ref={el=>{boxRefs.current[key]=el}}
                         style={{position:'relative',background:'#fff',border:'2px solid #1a5fb4',borderRadius:12,padding:'9px 12px',width:w,boxShadow:'0 1px 5px rgba(26,95,180,0.2)',transform:`translateX(${offsets[key]||0}px)`}}>
                         {canTarget(gi,ei)&&<TargetOverlay onPick={()=>doLink({type:'tier',tierId:g.id,entryIndex:ei})}/>}
                         {/* หัวกล่อง: ชื่อองค์ประกอบขึ้นบรรทัดได้เต็ม ไม่ถูกตัด */}
@@ -1830,7 +1926,7 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
                           style={{position:'absolute',top:6,right:-4,bottom:6,width:9,cursor:'ew-resize',borderRight:'3px solid #cfe0f4',borderRadius:3,zIndex:6}}/>
                       </div>
                     )})}
-                    <button onClick={()=>aTE(gi)} title={'เพิ่มประเด็นใหม่ขององค์ประกอบ "'+shortName(g)+'"'}
+                    <button data-wbo="1" onClick={()=>aTE(gi)} title={'เพิ่มประเด็นใหม่ขององค์ประกอบ "'+shortName(g)+'"'}
                       style={{border:'1.5px dashed #1a5fb4',borderRadius:10,background:'#f0f7ff',color:'#1a5fb4',fontWeight:700,fontSize:13.5,padding:'8px 13px',cursor:'pointer',fontFamily:'inherit',alignSelf:'center',flexShrink:0}}>＋ เพิ่มประเด็น</button>
                   </React.Fragment>
                 );
@@ -1846,11 +1942,11 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
             <div style={{fontWeight:800,fontSize:15,color:'#1f2d3d'}}>Potential change</div>
             <div style={{fontSize:13,color:'#27ae60'}}>(CMP)</div>
           </div>
-          <div style={{flex:1,padding:10,display:'flex',flexWrap:'wrap',gap:10,justifyContent:'center',alignItems:'center',alignContent:'center'}}>
+          <div style={{flex:1,padding:'10px 10px 34px',display:'flex',flexWrap:'wrap',gap:10,justifyContent:'center',alignItems:'center',alignContent:'center'}}>
             {(fd.cmps||[]).map((c,i)=>{
               const key='c-'+i, w=widths[key]||W_CMP;
               return(
-              <div key={i} ref={el=>{boxRefs.current[key]=el}}
+              <div key={i} data-wbo="1" ref={el=>{boxRefs.current[key]=el}}
                 style={{position:'relative',background:'#fff',border:'2px solid #27ae60',borderRadius:12,padding:'9px 12px',width:w,transform:`translateX(${offsets[key]||0}px)`}}>
                 {linkFrom&&<TargetOverlay onPick={()=>doLink({type:'cmp',index:i})}/>}
                 <div onPointerDown={startDrag(key,'row-cmp')} title="กดค้างแล้วลากเพื่อเลื่อนซ้าย-ขวา"
@@ -1872,7 +1968,7 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
                   style={{position:'absolute',top:6,right:-4,bottom:6,width:9,cursor:'ew-resize',borderRight:'3px solid #cdeada',borderRadius:3,zIndex:6}}/>
               </div>
             )})}
-            <button onClick={aC} title="เพิ่ม CMP" style={{border:'1.5px dashed #27ae60',borderRadius:10,background:'#f0fbf4',color:'#1e8449',fontWeight:700,fontSize:16,padding:'7px 15px',cursor:'pointer',fontFamily:'inherit',alignSelf:'center'}}>＋</button>
+            <button data-wbo="1" onClick={aC} title="เพิ่ม CMP" style={{border:'1.5px dashed #27ae60',borderRadius:10,background:'#f0fbf4',color:'#1e8449',fontWeight:700,fontSize:16,padding:'7px 15px',cursor:'pointer',fontFamily:'inherit',alignSelf:'center'}}>＋</button>
           </div>
         </div>
 
@@ -1886,7 +1982,7 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
             {(fd.flowSteps||[]).map((s,i)=>(
               <React.Fragment key={i}>
                 {i>0&&<span style={{color:'#b9770e',fontWeight:700,fontSize:18}}>→</span>}
-                <div ref={el=>{boxRefs.current['f-'+i]=el}}
+                <div data-wbo="1" ref={el=>{boxRefs.current['f-'+i]=el}}
                   style={{position:'relative',width:(widths['f-'+i]||W_FLOW),border:'1.5px solid #1f2d3d',borderRadius:10,background:'#fff',padding:'8px 24px 8px 10px'}}>
                   <AutoTA value={s} dep={widths['f-'+i]||W_FLOW} onChange={e=>uFS(i,e.target.value)} placeholder={'ขั้นตอนที่ '+(i+1)}
                     style={{fontSize:14,textAlign:'center',lineHeight:1.45,color:'#1f2d3d'}}/>
@@ -1896,7 +1992,7 @@ function WBoard({fd,sFD,uFS,aFS,rFS,uT,uTE,tTCE,aTE,rTE,uC,aC,rC}){
                 </div>
               </React.Fragment>
             ))}
-            <button onClick={aFS} title="เพิ่มขั้นตอน" style={{border:'1.5px dashed #b9770e',borderRadius:10,background:'#fef8ec',color:'#b9770e',fontWeight:700,fontSize:16,padding:'7px 15px',cursor:'pointer',fontFamily:'inherit'}}>＋</button>
+            <button data-wbo="1" onClick={aFS} title="เพิ่มขั้นตอน" style={{border:'1.5px dashed #b9770e',borderRadius:10,background:'#fef8ec',color:'#b9770e',fontWeight:700,fontSize:16,padding:'7px 15px',cursor:'pointer',fontFamily:'inherit'}}>＋</button>
           </div>
         </div>
 

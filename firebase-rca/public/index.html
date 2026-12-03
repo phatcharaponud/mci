@@ -1077,6 +1077,10 @@ function BoardV({user,userData,isAdmin}){
   const[editingPost,sEditingPost]=useState(null);
   const[editTitle,sEditTitle]=useState('');
   const[editContent,sEditContent]=useState('');
+  const[editAtt,sEditAtt]=useState([]);     // ไฟล์/ลิงก์เดิมที่ยังเก็บไว้
+  const[editNew,sEditNew]=useState([]);     // ไฟล์/ลิงก์ที่แนบเพิ่มตอนแก้ไข
+  const[editLink,sEditLink]=useState('');
+  const[editSaving,sEditSaving]=useState(false);
   const[boardSearch,sBoardSearch]=useState('');
   const[postAttachFiles,sPostAttachFiles]=useState([]);
   const[postLinkUrl,sPostLinkUrl]=useState('');
@@ -1099,15 +1103,31 @@ function BoardV({user,userData,isAdmin}){
     });
   };
 
-  const handlePostFileSelect=(e)=>{
+  // ตรวจไฟล์ที่เลือก (JPG/PNG/PDF ไม่เกิน 10 MB) แล้วเพิ่มเข้ารายการผ่าน setter ที่ให้มา
+  const pickFiles=(e,setter)=>{
     const files=Array.from(e.target.files);
     const maxSize=10*1024*1024;
     files.forEach(file=>{
       if(file.size>maxSize){alert('ไฟล์ '+file.name+' มีขนาดเกิน 10 MB');return}
       if(!['image/jpeg','image/png','application/pdf'].includes(file.type)){alert('ไฟล์ '+file.name+' ไม่ใช่ประเภทที่รองรับ (JPG, PNG, PDF)');return}
-      sPostAttachFiles(prev=>[...prev,file]);
+      setter(prev=>[...prev,file]);
     });
     e.target.value='';
+  };
+  const handlePostFileSelect=(e)=>pickFiles(e,sPostAttachFiles);
+  const normUrl=u=>{u=String(u||'').trim();if(!u)return'';return /^https?:\/\//i.test(u)?u:'https://'+u};
+  // อัปโหลดไฟล์ใหม่ของโพสต์ (ไฟล์ไหนไม่สำเร็จข้ามไป) คืน {done, failed}
+  const uploadPostItems=async(postId,items)=>{
+    const done=[],failed=[];
+    for(const item of items){
+      if(item._isLink){done.push({name:item.url,type:'link',url:item.url,size:0});continue}
+      try{
+        const ref=storage.ref('post-attachments/'+postId+'/'+Date.now()+'_'+item.name);
+        await ref.put(item);
+        done.push({name:item.name,type:item.type,size:item.size,url:await ref.getDownloadURL()});
+      }catch(err){console.error('upload failed',item.name,err);failed.push(item.name)}
+    }
+    return{done,failed};
   };
   const removePostFile=(idx)=>sPostAttachFiles(prev=>prev.filter((_,i)=>i!==idx));
   const addPostLink=()=>{
@@ -1193,15 +1213,24 @@ function BoardV({user,userData,isAdmin}){
 
   const startEdit=(p)=>{
     sEditingPost(p.id);sEditTitle(p.title);sEditContent(p.content);
+    sEditAtt(p.attachments||[]);sEditNew([]);sEditLink('');
   };
-  const cancelEdit=()=>{sEditingPost(null);sEditTitle('');sEditContent('')};
+  const cancelEdit=()=>{sEditingPost(null);sEditTitle('');sEditContent('');sEditAtt([]);sEditNew([]);sEditLink('')};
+  const addEditLink=()=>{const u=normUrl(editLink);if(!u)return;sEditNew(prev=>[...prev,{_isLink:true,url:u,name:u}]);sEditLink('')};
   const hSaveEdit=async(postId)=>{
     if(!editTitle.trim()||!editContent.trim())return alert('กรุณากรอกหัวข้อและเนื้อหา');
-    await db.collection('posts').doc(postId).update({
-      title:editTitle.trim(),content:editContent.trim(),
-      editedAt:firebase.firestore.FieldValue.serverTimestamp()
-    });
-    sEditingPost(null);sEditTitle('');sEditContent('');
+    sEditSaving(true);
+    try{
+      const{done,failed}=await uploadPostItems(postId,editNew);
+      await db.collection('posts').doc(postId).update({
+        title:editTitle.trim(),content:editContent.trim(),
+        attachments:[...editAtt,...done],
+        editedAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+      cancelEdit();
+      if(failed.length)alert('บันทึกแล้ว แต่แนบไฟล์ไม่สำเร็จ '+failed.length+' ไฟล์: '+failed.join(', '));
+    }catch(e){alert('บันทึกไม่สำเร็จ: '+e.message)}
+    sEditSaving(false);
   };
 
   // Sort: RM News first, then by createdAt desc
@@ -1269,9 +1298,38 @@ function BoardV({user,userData,isAdmin}){
         {editingPost===p.id?<div>
           <div className="fg"><label className="fl">หัวข้อ</label><input className="fi" value={editTitle} onChange={e=>sEditTitle(e.target.value)}/></div>
           <div className="fg"><label className="fl">เนื้อหา</label><textarea className="ft" value={editContent} onChange={e=>sEditContent(e.target.value)} style={{minHeight:80}}/></div>
+          <div className="fg"><label className="fl">ไฟล์และลิงก์ที่แนบ <span style={{fontWeight:400,color:'var(--text-light)'}}>(กด ✕ เพื่อเอาออก · มีผลเมื่อกดบันทึก)</span></label>
+            {(editAtt.length+editNew.length)===0&&<div style={{fontSize:12,color:'var(--text-light)',marginBottom:6}}>ไม่มีไฟล์แนบ</div>}
+            <div style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:8}}>
+              {editAtt.map((att,ai)=>(
+                <div key={'o'+ai} style={{display:'flex',alignItems:'center',gap:6,background:'#f8f9fa',border:'1px solid var(--border)',borderRadius:8,padding:4,paddingRight:8,maxWidth:340}}>
+                  {att.type&&att.type.startsWith('image/')
+                    ?<img src={att.url} alt={att.name} style={{width:48,height:48,objectFit:'cover',borderRadius:6}}/>
+                    :<span style={{fontSize:18,padding:'0 4px'}}>{att.type==='link'?'🔗':'📄'}</span>}
+                  <span style={{fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={att.type==='link'?att.url:att.name}>{att.type==='link'?att.url:att.name}</span>
+                  <span onClick={()=>sEditAtt(prev=>prev.filter((_,i)=>i!==ai))} title="เอาออก" style={{cursor:'pointer',color:'#e74c3c',fontWeight:700,fontSize:15,marginLeft:2}}>✕</span>
+                </div>
+              ))}
+              {editNew.map((f,ni)=>(
+                <div key={'n'+ni} style={{display:'flex',alignItems:'center',gap:6,background:'#eafaf1',border:'1px solid #a9dfbf',borderRadius:8,padding:'6px 8px',maxWidth:340}}>
+                  <span style={{fontSize:16}}>{f._isLink?'🔗':'📄'}</span>
+                  <span style={{fontSize:12,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{f.name}</span>
+                  <span style={{fontSize:10,color:'#1e8449',fontWeight:700}}>ใหม่</span>
+                  <span onClick={()=>sEditNew(prev=>prev.filter((_,i)=>i!==ni))} title="เอาออก" style={{cursor:'pointer',color:'#e74c3c',fontWeight:700,fontSize:15}}>✕</span>
+                </div>
+              ))}
+            </div>
+            <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+              <label className="btn btn-o btn-sm" style={{cursor:'pointer'}}>📎 แนบไฟล์เพิ่ม
+                <input type="file" accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf" multiple onChange={e=>pickFiles(e,sEditNew)} style={{display:'none'}}/>
+              </label>
+              <input className="fi" style={{flex:1,minWidth:200,marginBottom:0}} value={editLink} onChange={e=>sEditLink(e.target.value)} placeholder="วาง URL ลิงก์ที่ต้องการแนบเพิ่ม..." onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addEditLink()}}}/>
+              <button className="btn btn-sm btn-p" type="button" onClick={addEditLink}>+ เพิ่มลิงก์</button>
+            </div>
+          </div>
           <div style={{display:'flex',gap:6,justifyContent:'flex-end'}}>
-            <button className="btn btn-sm btn-o" onClick={cancelEdit}>ยกเลิก</button>
-            <button className="btn btn-sm btn-s" onClick={()=>hSaveEdit(p.id)}>บันทึก</button>
+            <button className="btn btn-sm btn-o" onClick={cancelEdit} disabled={editSaving}>ยกเลิก</button>
+            <button className="btn btn-sm btn-s" onClick={()=>hSaveEdit(p.id)} disabled={editSaving}>{editSaving?'กำลังบันทึก...':'บันทึก'}</button>
           </div>
         </div>:<>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start'}}>

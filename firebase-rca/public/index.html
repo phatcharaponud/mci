@@ -3265,6 +3265,12 @@ function App(){
       base.ownerDept=String(userData.department||'').trim();
     }
     const docData=cleanForFirestore(base);
+    if(ci){
+      // บันทึกรายการเดิม: ไม่ส่งช่องเจ้าของ/รายชื่อผู้ร่วมแก้ไขที่ค้างอยู่ในฟอร์ม
+      // (ถ้าส่งค่าเก่าไป จะเขียนทับรายชื่อผู้ร่วมแก้ไขที่เจ้าของเพิ่งอนุมัติ และกฎความปลอดภัยไม่อนุญาตให้ผู้ร่วมแก้ไขเปลี่ยน)
+      delete docData.collaborators;delete docData.ownerUid;delete docData.ownerEmail;
+      if(!(curRec&&!curRec.ownerDept&&curRec.ownerUid===user.uid))delete docData.ownerDept;
+    }
     try{
       sSaveMsg('กำลังบันทึกข้อมูลขึ้นระบบ...');
       if(ci){
@@ -3295,9 +3301,10 @@ function App(){
             newId=cand;break;
           }catch(err){
             if(err&&err.message==='__TAKEN__')continue;
-            // transaction ใช้ไม่ได้ (เช่น สิทธิ์อ่านจำกัด) - เขียนตรงแบบเดิมเป็นทางสำรอง
-            await ref.set(docData);
-            newId=cand;break;
+            // อ่านเลขนี้ไม่ได้ (มีหน่วยงานอื่นใช้แล้ว เรามองไม่เห็น) - ลองเขียนตรง
+            // ถ้าเลขนี้มีเจ้าของแล้ว กฎความปลอดภัยจะปฏิเสธ ให้ข้ามไปเลขถัดไป ไม่เขียนทับของคนอื่น
+            try{await ref.set(docData);newId=cand;break}
+            catch(e2){if(e2&&e2.code==='permission-denied')continue;throw e2}
           }
         }
         if(!newId)throw new Error('ไม่สามารถจองรหัสเอกสารใหม่ได้ กรุณาลองบันทึกอีกครั้ง');

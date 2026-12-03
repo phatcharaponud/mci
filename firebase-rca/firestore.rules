@@ -5,16 +5,46 @@ service cloud.firestore {
     function isAdmin() {
       return request.auth != null && request.auth.token.email == 'phatcharapon.ud@up.ac.th';
     }
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
     // หน่วยงานของผู้ใช้ที่กำลังเรียก อ่านจากโปรไฟล์ของตัวเอง
     function myDept() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.department;
+      return myProfile().department;
+    }
+    // ใช้ข้อมูลในระบบได้เฉพาะผู้ใช้ที่ Admin อนุมัติแล้ว (หรือ Admin)
+    // ผู้ที่รออนุมัติ/ถูกปฏิเสธ จึงเรียก API ตรงเพื่ออ่าน RCA กระดาน หรือคีย์ AI ไม่ได้
+    function canUse() {
+      return request.auth != null && (isAdmin() || myProfile().status == 'approved');
+    }
+    // ช่องที่ถูกเปลี่ยนในการ update ครั้งนี้
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
     }
 
     // Users collection - ผู้ใช้อ่านข้อมูลตัวเอง, admin อ่านทั้งหมด
+    // ผู้ใช้แก้ไขตัวเองได้เฉพาะข้อมูลส่วนตัว (เช่น PIN) — สถานะ บทบาท อีเมล เปลี่ยนเองไม่ได้
+    // ชื่อและหน่วยงานแก้เองได้เฉพาะตอนยังไม่ได้รับอนุมัติ (หลังอนุมัติต้องให้ Admin แก้)
+    // เพื่อกันการอนุมัติตัวเอง และกันการย้ายหน่วยงานเองเพื่อดู RCA ของหน่วยงานอื่น
     match /users/{userId} {
-      allow read: if request.auth != null && (request.auth.uid == userId || request.auth.token.email == 'phatcharapon.ud@up.ac.th');
-      allow create: if request.auth != null && request.auth.uid == userId;
-      allow update: if request.auth != null && (request.auth.uid == userId || request.auth.token.email == 'phatcharapon.ud@up.ac.th');
+      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow create: if request.auth != null && request.auth.uid == userId && (
+        isAdmin() || (
+          request.resource.data.get('status', '') == 'pending' &&
+          request.resource.data.get('role', 'user') == 'user' &&
+          request.resource.data.get('email', '') == request.auth.token.email
+        )
+      );
+      allow update: if request.auth != null && (
+        isAdmin() || (
+          request.auth.uid == userId &&
+          !changed().hasAny(['role', 'email', 'approvedAt']) &&
+          (!changed().hasAny(['status']) ||
+            (resource.data.get('status', '') != 'approved' && request.resource.data.get('status', '') == 'pending')) &&
+          (!changed().hasAny(['department', 'fullName', 'firstName', 'lastName']) ||
+            resource.data.get('status', '') != 'approved')
+        )
+      );
     }
 
     // RCA records
@@ -23,29 +53,34 @@ service cloud.firestore {
     // หมายเหตุ: ฝั่งเว็บต้อง query ด้วยเงื่อนไขที่ตรงกับกติกานี้ (where ownerDept / ownerUid /
     //          collaborators) มิฉะนั้น Firestore จะปฏิเสธทั้ง query
     match /rca/{rcaId} {
-      allow read: if request.auth != null && (
+      // resource == null: ตรวจว่าเลขเอกสารว่างไหม ตอนจองเลข RCA ใหม่ (ไม่เห็นข้อมูลใด ๆ)
+      allow read: if canUse() && (
+        resource == null ||
         isAdmin() ||
         resource.data.ownerUid == request.auth.uid ||
-        request.auth.uid in resource.data.collaborators ||
+        request.auth.uid in resource.data.get('collaborators', []) ||
         resource.data.ownerDept == myDept()
       );
-      allow create: if request.auth != null;
-      allow update: if request.auth != null && (
-        resource.data.ownerUid == request.auth.uid ||
-        request.auth.uid in resource.data.collaborators ||
-        request.auth.token.email == 'phatcharapon.ud@up.ac.th'
+      // สร้างใหม่ได้เฉพาะในชื่อตัวเอง
+      allow create: if canUse() && (isAdmin() || request.resource.data.ownerUid == request.auth.uid);
+      // เจ้าของแก้ได้ทุกช่องยกเว้นเปลี่ยนเจ้าของ / ผู้ร่วมแก้ไขแก้เนื้อหาได้ แต่เปลี่ยนเจ้าของ
+      // หน่วยงานเจ้าของ หรือรายชื่อผู้ร่วมแก้ไขไม่ได้
+      allow update: if canUse() && (
+        isAdmin() ||
+        (resource.data.ownerUid == request.auth.uid && !changed().hasAny(['ownerUid'])) ||
+        (request.auth.uid in resource.data.get('collaborators', []) &&
+          !changed().hasAny(['ownerUid', 'ownerEmail', 'ownerDept', 'collaborators']))
       );
-      allow delete: if request.auth != null && (
-        resource.data.ownerUid == request.auth.uid ||
-        request.auth.token.email == 'phatcharapon.ud@up.ac.th'
+      allow delete: if canUse() && (
+        resource.data.ownerUid == request.auth.uid || isAdmin()
       );
     }
 
     // คำขอร่วมแก้ไข RCA - ใครก็ส่งคำขอได้, เจ้าของรายการ/admin อนุมัติหรือปฏิเสธ
     match /editRequests/{reqId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null && request.resource.data.requesterUid == request.auth.uid;
-      allow update, delete: if request.auth != null && (
+      allow read: if canUse();
+      allow create: if canUse() && request.resource.data.requesterUid == request.auth.uid;
+      allow update, delete: if canUse() && (
         resource.data.ownerUid == request.auth.uid ||
         request.auth.token.email == 'phatcharapon.ud@up.ac.th'
       );
@@ -53,23 +88,23 @@ service cloud.firestore {
 
     // Schedules - ผู้ใช้ที่อนุมัติแล้วอ่าน/เขียนได้
     match /schedules/{scheduleId} {
-      allow read, write: if request.auth != null;
+      allow read, write: if canUse();
     }
 
     // Board posts - ผู้ใช้ที่อนุมัติแล้วอ่าน/เขียนได้
     match /posts/{postId} {
-      allow read: if request.auth != null;
-      allow create: if request.auth != null;
-      allow update, delete: if request.auth != null && (
+      allow read: if canUse();
+      allow create: if canUse() && request.resource.data.authorUid == request.auth.uid;
+      allow update, delete: if canUse() && (
         resource.data.authorUid == request.auth.uid ||
         request.auth.token.email == 'phatcharapon.ud@up.ac.th'
       );
 
       // Replies
       match /replies/{replyId} {
-        allow read: if request.auth != null;
-        allow create: if request.auth != null;
-        allow update, delete: if request.auth != null && (
+        allow read: if canUse();
+        allow create: if canUse() && request.resource.data.authorUid == request.auth.uid;
+        allow update, delete: if canUse() && (
           resource.data.authorUid == request.auth.uid ||
           request.auth.token.email == 'phatcharapon.ud@up.ac.th'
         );
@@ -78,8 +113,8 @@ service cloud.firestore {
 
     // App settings (เช่น Gemini API key) - ทุกคนที่ login อ่านได้, admin แก้ไขได้
     match /settings/{docId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && request.auth.token.email == 'phatcharapon.ud@up.ac.th';
+      allow read: if canUse();
+      allow write: if isAdmin();
     }
 
     // Access logs

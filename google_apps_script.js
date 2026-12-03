@@ -791,7 +791,8 @@ function aiGenConfig(c) {
   var out = { temperature: Math.min(1, Math.max(0, Number(c.temperature) || 0.4)),
               maxOutputTokens: Math.min(8192, Math.max(256, parseInt(c.maxOutputTokens, 10) || 4096)) };
   if (c.responseMimeType === 'application/json') out.responseMimeType = 'application/json';
-  if (c.thinkingConfig && c.thinkingConfig.thinkingBudget === 0) out.thinkingConfig = { thinkingBudget: 0 };
+  // thinkingBudget ใช้ได้กับรุ่น 2.x เท่านั้น (รุ่น 3.x ตอบ 400) — ไม่ส่งให้รุ่นอื่น จะได้ไม่ต้องเสียเวลาส่งซ้ำ
+  if (c.thinkingConfig && c.thinkingConfig.thinkingBudget === 0 && /^gemini-2\./.test(AI_MODEL)) out.thinkingConfig = { thinkingBudget: 0 };
   return out;
 }
 
@@ -849,7 +850,7 @@ function testGemini() {
   var key = SCRIPT_PROPS.getProperty('GEMINI_API_KEY') || '';
   if (!key) { Logger.log('ยังไม่ได้ใส่ GEMINI_API_KEY ใน Script Properties'); return; }
   var res = callGemini(key, { contents: [{ role: 'user', parts: [{ text: 'ตอบสั้นๆ ว่า พร้อมใช้งาน' }] }],
-    generationConfig: { maxOutputTokens: 300, thinkingConfig: { thinkingBudget: 0 } } });
+    generationConfig: aiGenConfig({ maxOutputTokens: 300, thinkingConfig: { thinkingBudget: 0 } }) });
   Logger.log('โมเดล: ' + AI_MODEL + ' → HTTP ' + res.getResponseCode() + ': ' + res.getContentText().substring(0, 400));
 }
 

@@ -161,6 +161,12 @@ function handleLineEvents(events) {
       continue;
     }
 
+    // พิมพ์ขึ้นต้นด้วย "น้องริ้กกี้" / "ริ้กกี้" / "rikky" → ตอบการ์ดเมนู
+    if (text && RIKKY_CALL.test(text) && ev.replyToken && LINE_TOKEN) {
+      replyRikkyMenu(ev.replyToken, src);
+      continue;
+    }
+
     var id = src.groupId || src.roomId || '';
     if (!id) continue;
     var isJoin = ev.type === 'join';
@@ -180,6 +186,95 @@ function handleLineEvents(events) {
         : 'บันทึกรหัสกลุ่มไว้ให้ผู้ดูแลระบบแล้วครับ' + (adminId ? ' (ส่งทางแชทส่วนตัว)' : ' (ดูในชีต Line_IDs)') }] });
     }
   }
+}
+
+// ===== การ์ดเมนูน้องริ้กกี้ (ตอบเมื่อมีคนเรียกชื่อ) =====
+// รองรับการสะกดหลายแบบ: น้องริ้กกี้ / น้องริ๊กกี้ / ริกกี้ / Rikky ฯลฯ (ต้องอยู่ต้นข้อความ)
+var RIKKY_CALL = /^\s*(@?\s*น้อง\s*)?ร[ิี][้๊]?ก+[ี][้๊]?|^\s*@?\s*rikk?y/i;
+var SITE = 'https://rca-up-hospital.web.app/?openExternalBrowser=1';
+var MENU_COOLDOWN_SEC = 20; // กันเรียกเมนูรัว ๆ ในแชทเดียวกัน
+
+// กำหนดการ RCA ภายใน n วันข้างหน้า (จากชีต RCA_Schedule)
+function upcomingSchedules(days) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SCHEDULE_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 6).getDisplayValues();
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  var out = [];
+  for (var i = 0; i < rows.length; i++) {
+    var d = parseDateBE(rows[i][3]);
+    if (!d) continue;
+    d.setHours(0, 0, 0, 0);
+    var diff = Math.round((d - today) / 86400000);
+    if (diff >= 0 && diff <= days) out.push({ diff: diff, date: rows[i][3], title: rows[i][1], dept: rows[i][2], time: rows[i][4], place: rows[i][5] });
+  }
+  out.sort(function(a, b) { return a.diff - b.diff || String(a.time).localeCompare(String(b.time)); });
+  return out;
+}
+
+function buildRikkyMenu() {
+  var list = upcomingSchedules(7);
+  var items = [];
+  list.slice(0, 5).forEach(function(x) {
+    var when = x.diff === 0 ? 'วันนี้' : x.diff === 1 ? 'พรุ่งนี้' : x.date;
+    items.push({ type: 'box', layout: 'vertical', margin: 'md', contents: [
+      { type: 'text', text: when + (x.time ? ' · ' + x.time + ' น.' : ''), size: 'xs', color: '#e67e22', weight: 'bold' },
+      { type: 'text', text: x.title || '-', size: 'sm', color: '#1f2d3d', wrap: true, weight: 'bold' },
+      { type: 'text', text: [x.dept, x.place].filter(String).join(' · ') || '-', size: 'xs', color: '#7f8c8d', wrap: true }
+    ]});
+  });
+  if (!items.length) items.push({ type: 'text', text: 'ไม่มีกำหนดการ RCA ใน 7 วันข้างหน้า', size: 'sm', color: '#7f8c8d', margin: 'md' });
+  if (list.length > 5) items.push({ type: 'text', text: 'และอีก ' + (list.length - 5) + ' รายการ ดูในปฏิทิน RCA', size: 'xs', color: '#7f8c8d', margin: 'md' });
+
+  var btn = function(label, hash, primary) {
+    return { type: 'button', style: primary ? 'primary' : 'secondary', height: 'sm', color: primary ? '#1a5276' : '#eaf2f8',
+             action: { type: 'uri', label: label, uri: SITE + hash } };
+  };
+  var alt = 'น้องริ้กกี้ RM: เมนูระบบ RCA' + (list.length ? ' · กำหนดการ RCA 7 วันข้างหน้า ' + list.length + ' รายการ' : '');
+  return {
+    type: 'flex', altText: alt,
+    contents: { type: 'bubble', size: 'mega',
+      header: { type: 'box', layout: 'vertical', backgroundColor: '#1a5276', paddingAll: '16px', contents: [
+        { type: 'text', text: 'น้องริ้กกี้ RM', size: 'xs', color: '#ffffffcc' },
+        { type: 'text', text: 'สวัสดีครับ มีอะไรให้ช่วยครับ 🙏', weight: 'bold', size: 'lg', color: '#ffffff', wrap: true, margin: 'sm' }] },
+      body: { type: 'box', layout: 'vertical', paddingAll: '16px', contents: [
+        { type: 'text', text: '📅 กำหนดการ RCA 7 วันข้างหน้า', weight: 'bold', size: 'sm', color: '#0e2f44' },
+        { type: 'separator', margin: 'sm' }].concat(items) },
+      footer: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '12px', contents: [
+        btn('🏥 เข้าระบบ RCA', '#form', true),
+        btn('📅 ปฏิทิน RCA', '#cal'),
+        btn('💬 กระดาน & RM News', '#board'),
+        btn('🤖 น้องริ้กกี้ AI', '#ai'),
+        btn('📖 คู่มือการใช้งาน', '#manual'),
+        { type: 'text', text: 'พิมพ์ "น้องริ้กกี้" เพื่อเปิดเมนูนี้อีกครั้ง', size: 'xxs', color: '#95a5a6', align: 'center', margin: 'sm' }] }
+    }
+  };
+}
+
+function replyRikkyMenu(replyToken, src) {
+  var chat = src.groupId || src.roomId || src.userId || 'x';
+  var cache = CacheService.getScriptCache();
+  if (cache.get('menu_' + chat)) return; // เพิ่งตอบไปเมื่อครู่ ไม่ตอบซ้ำ
+  cache.put('menu_' + chat, '1', MENU_COOLDOWN_SEC);
+  var msg;
+  try { msg = buildRikkyMenu(); } catch (e) { Logger.log('build menu failed: ' + e.message); }
+  if (msg && USE_FLEX && lineApi('reply', { replyToken: replyToken, messages: [msg] })) return;
+  // สำรอง: ข้อความธรรมดา
+  var list = []; try { list = upcomingSchedules(7); } catch (e) {}
+  var text = 'สวัสดีครับ 🙏 น้องริ้กกี้ RM\n\n📅 กำหนดการ RCA 7 วันข้างหน้า\n'
+    + (list.length ? list.slice(0, 5).map(function(x) { return '• ' + x.date + (x.time ? ' ' + x.time + ' น.' : '') + ' ' + x.title + (x.dept ? ' (' + x.dept + ')' : ''); }).join('\n') : '• ไม่มีกำหนดการ')
+    + '\n\n🏥 เข้าระบบ RCA: ' + SITE + '#form\n📖 คู่มือ: ' + SITE + '#manual';
+  var target = src.groupId || src.roomId || src.userId;
+  if (!lineApi('reply', { replyToken: replyToken, messages: [{ type: 'text', text: text }] }) && target) {
+    lineApi('push', { to: target, messages: [{ type: 'text', text: text }] });
+  }
+}
+
+// ทดสอบส่งการ์ดเมนูเข้ากลุ่ม (รันจาก Apps Script Editor)
+function testRikkyMenu() {
+  if (!LINE_GROUP_ID) { Logger.log('ยังไม่ได้ตั้ง LINE_GROUP_ID'); return; }
+  var ok = lineApi('push', { to: LINE_GROUP_ID, messages: [buildRikkyMenu()] });
+  Logger.log(ok ? 'ส่งการ์ดเมนูแล้ว' : 'ส่งไม่สำเร็จ ดู log ด้านบน');
 }
 
 // รันจาก Apps Script Editor: ตั้งกลุ่มแจ้งเตือนเป็นกลุ่มล่าสุดที่เชิญน้องริ้กกี้ (จากชีต Line_IDs)

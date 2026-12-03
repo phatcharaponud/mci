@@ -113,5 +113,6 @@ Apps Script ตรวจว่าเป็นผู้ใช้ที่อน�
 
 เปิด/ปิดน้องริ้กกี้สำหรับทุกคน: เมนูจัดการผู้ใช้ → ปุ่ม "เปิดใช้ / ปิดน้องริ้กกี้"
 
-**เปลี่ยนโมเดล (ไม่ต้องแก้โค้ด):** Script Properties → `GEMINI_MODEL` เช่น `gemini-2.5-flash-lite` (ไม่ใส่ = `gemini-2.5-flash`) แล้วรัน testGemini
+**เปลี่ยนโมเดล (ไม่ต้องแก้โค้ด):** Script Properties → `GEMINI_MODEL` (ไม่ใส่ = `gemini-3.5-flash-lite` ตามที่ Google แนะนำ — `gemini-2.5-flash` ไม่เปิดให้ผู้ใช้ใหม่แล้ว) แล้วรัน testGemini
+**HTTP 404 "model ... is no longer available":** ตั้ง `GEMINI_MODEL` เป็นชื่อที่ข้อความ error แนะนำ
 **HTTP 402 "prepayment credits are depleted":** เครดิต Prepay หมด — เติมเครดิตใน AI Studio หรือเปลี่ยนไปใช้ key จากโปรเจกต์แบบฟรี

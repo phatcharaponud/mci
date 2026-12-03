@@ -1,0 +1,73 @@
+# ตั้งค่าแจ้งเตือน RCA เข้ากลุ่ม LINE RM (น้องริ้กกี้ RM)
+
+ระบบส่งแจ้งเตือนเป็น **ข้อความการ์ด** (Flex Message) ถ้าส่งการ์ดไม่สำเร็จจะส่งเป็น **ข้อความธรรมดา** แทนอัตโนมัติ
+ส่งจาก Google Apps Script (`google_apps_script.js`) วันละครั้ง
+
+| การ์ด | สีหัวการ์ด | ส่งเมื่อ |
+|---|---|---|
+| 📅 อีก 3 วัน ประชุม RCA | น้ำเงิน | 3 วันก่อนวันประชุม |
+| ⏳ อีก 3 วัน ครบกำหนดส่งรายงาน RCA | ส้ม | 3 วันก่อนครบกำหนด (วันประชุม + จำนวนวันที่เลือก) |
+| 🔔 วันนี้ครบกำหนดส่งรายงาน RCA | แดง | วันครบกำหนด |
+
+ทุกการ์ดมีปุ่ม **"เปิดระบบ RCA"** ซึ่งเปิดหน้าปฏิทินใน Safari/Chrome (ไม่ใช่เบราว์เซอร์ในแอป LINE)
+
+---
+
+## ขั้นที่ 1 — เปิด Messaging API และคัดลอก Token (LINE Developers)
+
+1. เข้า https://developers.line.biz/console/ ด้วยบัญชีที่เป็นผู้ดูแล LINE OA น้องริ้กกี้
+2. เลือก Provider → Channel ของน้องริ้กกี้ (ประเภท Messaging API)
+   - ถ้ายังไม่มี: เข้า https://manager.line.biz → เลือกบัญชีน้องริ้กกี้ → ตั้งค่า → **Messaging API** → กด **ใช้ Messaging API**
+3. แท็บ **Messaging API** → ส่วน **Channel access token (long-lived)** → กด **Issue** → คัดลอก
+
+## ขั้นที่ 2 — ให้บอทเข้ากลุ่มได้ (LINE Official Account Manager)
+
+1. https://manager.line.biz → บัญชีน้องริ้กกี้ → **ตั้งค่า** → **ตั้งค่าบัญชี**
+2. **อนุญาตให้บัญชีเข้าร่วมแชทกลุ่มและแชทหลายคน** → เปิด
+3. **ตั้งค่าการตอบกลับ**: เปิด **Webhook** (การตอบกลับอัตโนมัติจะเปิดหรือปิดก็ได้)
+
+## ขั้นที่ 3 — ใส่ Token และ Deploy Apps Script
+
+1. เปิด Google Sheet ของระบบ → **ส่วนขยาย → Apps Script**
+2. วางโค้ดจาก `google_apps_script.js` ฉบับล่าสุด แล้วใส่ Token ที่บรรทัด
+   `var LINE_TOKEN = '...';`
+3. **Deploy → Manage deployments → แก้ไข (ดินสอ) → Version: New version → Deploy**
+4. คัดลอก **Web app URL** (ลงท้ายด้วย `/exec`)
+
+## ขั้นที่ 4 — ตั้ง Webhook URL
+
+1. LINE Developers → แท็บ **Messaging API** → **Webhook settings**
+2. **Webhook URL** = Web app URL จากขั้นที่ 3 → Update
+3. เปิด **Use webhook**
+4. ถ้ากด **Verify** แล้วขึ้น error ไม่ต้องกังวล (Apps Script ตอบแบบ redirect) — ข้อความยังส่งมาถึงได้ตามปกติ
+
+## ขั้นที่ 5 — เชิญน้องริ้กกี้เข้ากลุ่ม RM และรับ Group ID
+
+1. ในกลุ่ม LINE RM → เชิญเพื่อน → ค้นหาบัญชีน้องริ้กกี้ → เชิญ
+2. น้องริ้กกี้จะตอบในกลุ่มว่า **"Group ID ของกลุ่มนี้: Cxxxxxxxx..."**
+   - ถ้าไม่ตอบ พิมพ์ `groupid` ในกลุ่ม
+   - ID ถูกจดไว้ที่ชีต **Line_IDs** ด้วย
+3. นำ ID ไปใส่ใน Apps Script ที่บรรทัด `var LINE_GROUP_ID = 'C...';`
+4. **Deploy → Manage deployments → New version → Deploy** อีกครั้ง
+
+> ระบบไม่เปลี่ยนกลุ่มปลายทางเองอัตโนมัติ เพราะ Apps Script ตรวจลายเซ็นของ LINE ไม่ได้ จึงให้ผู้ดูแลใส่ ID เองเพื่อความปลอดภัย
+
+## ขั้นที่ 6 — ทดสอบ และตั้งเวลาส่งรายวัน
+
+1. ใน Apps Script เลือกฟังก์ชัน **testLineNotification** → Run → กลุ่มควรได้การ์ดสีเขียว "ทดสอบการแจ้งเตือน"
+2. อยากดูการ์ดครบ 3 แบบ: Run **testAllCards**
+3. ตั้งเวลา: เมนู **Triggers (นาฬิกา)** → Add Trigger
+   - Function: `checkAndNotify` · Event source: Time-driven · Day timer · 08:00–09:00
+
+## ถ้าอยากได้ข้อความธรรมดาแทนการ์ด
+
+แก้ `var USE_FLEX = true;` เป็น `false` แล้ว Deploy ใหม่
+
+## แก้ปัญหา
+
+| อาการ | สาเหตุที่พบบ่อย |
+|---|---|
+| Run แล้วไม่มีอะไรเข้ากลุ่ม | ยังไม่ใส่ `LINE_GROUP_ID` หรือ Token ผิด — ดู Execution log |
+| Log ขึ้น `error 400` ตอนส่งการ์ด แล้วได้ข้อความธรรมดาแทน | การ์ดถูกปฏิเสธ (เช่น ข้อความยาวเกิน) ระบบส่งข้อความธรรมดาให้แล้ว |
+| Log ขึ้น `error 429` | ใช้โควตาข้อความฟรีของ LINE OA ในเดือนนั้นหมด |
+| เชิญบอทแล้วบอทไม่ตอบ | ยังไม่เปิดการเข้าร่วมกลุ่ม (ขั้นที่ 2) หรือ Webhook URL / Use webhook (ขั้นที่ 4) |

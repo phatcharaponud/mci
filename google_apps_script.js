@@ -83,8 +83,9 @@ function doPost(e) {
     var body = e.postData.contents;
     var parsed = JSON.parse(body);
 
-    // ถ้าเป็น Line Webhook event ให้ข้ามไป (GAS ไม่รองรับ Webhook 200 OK)
+    // Line Webhook: จด Group ID เมื่อบอทถูกเชิญเข้ากลุ่ม หรือมีคนพิมพ์ "groupid" ในกลุ่ม
     if (parsed.events && Array.isArray(parsed.events)) {
+      handleLineEvents(parsed.events);
       return ContentService.createTextOutput(JSON.stringify({ status: 'ok' })).setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -131,6 +132,30 @@ function doPost(e) {
 }
 
 // ===== Line Webhook Handler =====
+// ตั้ง Webhook URL ใน LINE Developers = URL ของ Web app นี้ แล้วเปิด "Use webhook"
+// - เชิญบอทเข้ากลุ่ม → บอทตอบ Group ID ในกลุ่ม และจดไว้ที่ชีต "Line_IDs"
+// - หรือพิมพ์ groupid ในกลุ่ม → บอทตอบ Group ID
+// เพื่อความปลอดภัย ระบบไม่เปลี่ยนกลุ่มปลายทางเอง ต้องนำ ID ไปใส่ที่ LINE_GROUP_ID ด้วยตนเอง
+// (Apps Script อ่าน header ลายเซ็นของ LINE ไม่ได้ จึงไม่ยอมให้ข้อความจากภายนอกเปลี่ยนปลายทาง)
+function handleLineEvents(events) {
+  for (var i = 0; i < events.length; i++) {
+    var ev = events[i] || {};
+    var src = ev.source || {};
+    var id = src.groupId || src.roomId || '';
+    if (!id) continue;
+    var isJoin = ev.type === 'join';
+    var asked = ev.type === 'message' && ev.message && ev.message.type === 'text' &&
+                /^\s*(groupid|group id|ไอดีกลุ่ม)\s*$/i.test(ev.message.text || '');
+    if (!isJoin && !asked) continue;
+    try { saveLineId(src.groupId ? 'group' : 'room', id, isJoin ? 'บอทถูกเชิญเข้ากลุ่ม' : 'ขอ Group ID ในกลุ่ม'); } catch (e) {}
+    if (ev.replyToken && LINE_TOKEN) {
+      lineApi('reply', { replyToken: ev.replyToken, messages: [{ type: 'text',
+        text: 'สวัสดีครับ น้องริ้กกี้ RM พร้อมแจ้งเตือนกำหนดการ RCA\n\nGroup ID ของกลุ่มนี้:\n' + id +
+              '\n\nให้ผู้ดูแลระบบนำ ID นี้ไปใส่ที่ LINE_GROUP_ID ใน Google Apps Script' }] });
+    }
+  }
+}
+
 // หมายเหตุ: Google Apps Script Web App ตอบ 302 redirect ซึ่ง Line Webhook
 // ต้องการ 200 OK ตรงๆ ดังนั้น Webhook verify จะ error
 // แต่ Line ยังส่ง event มาได้ (แค่ verify ไม่ผ่าน)
@@ -255,7 +280,9 @@ function testSetup() {
 // =====================================================
 
 var LINE_TOKEN = ''; // ← ใส่ Line Messaging API Channel Access Token
-var LINE_GROUP_ID = ''; // ← ใส่ Group ID หรือ User ID ที่ต้องการแจ้งเตือน
+var LINE_GROUP_ID = ''; // ← ใส่ Group ID ของกลุ่ม RM (ขึ้นต้นด้วย C...) หรือ User ID
+var USE_FLEX = true;    // true = ส่งเป็นข้อความการ์ด (ถ้าส่งไม่สำเร็จจะส่งเป็นข้อความธรรมดาแทน), false = ข้อความธรรมดาเสมอ
+var APP_URL = 'https://rca-up-hospital.web.app/?openExternalBrowser=1#cal';
 
 // จำนวนวันหลังประชุม RCA ที่ต้องส่งรายงาน ใช้เมื่อกำหนดการไม่ได้ระบุไว้
 var DEFAULT_DUE_DAYS = 7;
@@ -280,26 +307,60 @@ function getOrCreateScheduleSheet() {
   return sheet;
 }
 
-// ส่งข้อความผ่าน Line OA
-function sendLineMessage(message) {
-  if (!LINE_TOKEN) {
-    Logger.log('LINE_TOKEN not set');
-    return;
-  }
-  var url = 'https://api.line.me/v2/bot/message/push';
-  var payload = {
-    to: LINE_GROUP_ID,
-    messages: [{ type: 'text', text: message }]
-  };
-  UrlFetchApp.fetch(url, {
-    method: 'post',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': 'Bearer ' + LINE_TOKEN
-    },
+// เรียก LINE Messaging API (push / reply) คืนค่า true ถ้าสำเร็จ
+function lineApi(kind, payload) {
+  var res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/' + kind, {
+    method: 'post', muteHttpExceptions: true,
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + LINE_TOKEN },
     payload: JSON.stringify(payload)
   });
-  Logger.log('Line message sent: ' + message.substring(0, 50));
+  var code = res.getResponseCode();
+  if (code !== 200) Logger.log('LINE ' + kind + ' error ' + code + ': ' + res.getContentText());
+  return code === 200;
+}
+
+// ส่งข้อความผ่าน Line OA: ส่งการ์ดก่อน ถ้าไม่สำเร็จส่งข้อความธรรมดาแทน
+// message = ข้อความธรรมดา (ใช้เป็นข้อความสำรอง), card = {color, head, title, rows:[[ป้าย, ค่า]], note}
+function sendLineMessage(message, card) {
+  if (!LINE_TOKEN || !LINE_GROUP_ID) {
+    Logger.log('LINE_TOKEN หรือ LINE_GROUP_ID ยังไม่ได้ตั้งค่า');
+    return false;
+  }
+  if (USE_FLEX && card) {
+    var ok = lineApi('push', { to: LINE_GROUP_ID, messages: [buildFlexCard(card, message)] });
+    if (ok) { Logger.log('Line card sent: ' + card.head); return true; }
+    Logger.log('ส่งการ์ดไม่สำเร็จ จะส่งเป็นข้อความธรรมดาแทน');
+  }
+  var sent = lineApi('push', { to: LINE_GROUP_ID, messages: [{ type: 'text', text: message }] });
+  if (sent) Logger.log('Line text sent: ' + message.substring(0, 50));
+  return sent;
+}
+
+// สร้างข้อความการ์ด (Flex Message) — altText คือข้อความที่แสดงในรายการแชทและการแจ้งเตือนบนมือถือ
+function buildFlexCard(c, altText) {
+  var rows = (c.rows || []).filter(function(r) { return r[1]; }).map(function(r) {
+    return { type: 'box', layout: 'baseline', spacing: 'sm', contents: [
+      { type: 'text', text: r[0], size: 'sm', color: '#7f8c8d', flex: 3 },
+      { type: 'text', text: String(r[1]), size: 'sm', color: '#1f2d3d', flex: 7, wrap: true, weight: r[2] ? 'bold' : 'regular' }
+    ]};
+  });
+  var body = [{ type: 'text', text: c.title || '-', weight: 'bold', size: 'md', wrap: true, color: '#0e2f44' },
+              { type: 'separator', margin: 'md' },
+              { type: 'box', layout: 'vertical', margin: 'md', spacing: 'sm', contents: rows }];
+  if (c.note) body.push({ type: 'box', layout: 'vertical', margin: 'lg', paddingAll: '10px', cornerRadius: '8px',
+    backgroundColor: '#f4f6f8', contents: [{ type: 'text', text: c.note, size: 'sm', wrap: true, color: '#1f2d3d' }] });
+  return {
+    type: 'flex', altText: String(altText || c.head).substring(0, 400),
+    contents: { type: 'bubble', size: 'mega',
+      header: { type: 'box', layout: 'vertical', backgroundColor: c.color || '#1a5276', paddingAll: '16px', contents: [
+        { type: 'text', text: 'น้องริ้กกี้ RM · RCA Management System', size: 'xxs', color: '#ffffffcc' },
+        { type: 'text', text: c.head, weight: 'bold', size: 'lg', color: '#ffffff', wrap: true, margin: 'sm' }] },
+      body: { type: 'box', layout: 'vertical', paddingAll: '16px', contents: body },
+      footer: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
+        { type: 'button', style: 'primary', height: 'sm', color: c.color || '#1a5276',
+          action: { type: 'uri', label: 'เปิดระบบ RCA', uri: APP_URL } }] }
+    }
+  };
 }
 
 // Parse วันที่ DD/MM/YYYY (ค.ศ.) → Date object
@@ -349,7 +410,9 @@ function checkAndNotify() {
         + (time ? '⏰ เวลา: ' + time + '\n' : '')
         + (location ? '📍 สถานที่: ' + location + '\n' : '')
         + '\nกรุณาเตรียมข้อมูลและผู้เข้าร่วมให้พร้อม';
-      sendLineMessage(msg);
+      sendLineMessage(msg, { color: '#1a5276', head: '📅 อีก 3 วัน ประชุม RCA', title: title,
+        rows: [['หน่วยงาน', dept, true], ['วันที่', dateStr, true], ['เวลา', time], ['สถานที่', location]],
+        note: 'กรุณาเตรียมข้อมูลและผู้เข้าร่วมให้พร้อม' });
       sheet.getRange(i + 2, 8).setValue(notified + '3d,');
       notified += '3d,';
     }
@@ -370,7 +433,9 @@ function checkAndNotify() {
         + '✅ กรุณาดำเนินการให้แล้วเสร็จ:\n'
         + '1. บันทึกรายงาน RCA ฉบับสมบูรณ์ในระบบ\n'
         + '2. บันทึกการแก้ไขในระบบ HRMS';
-      sendLineMessage(msg2);
+      sendLineMessage(msg2, { color: '#e67e22', head: '⏳ อีก 3 วัน ครบกำหนดส่งรายงาน RCA', title: title,
+        rows: [['หน่วยงาน', dept, true], ['ประชุม RCA', dateStr], ['ครบกำหนดส่ง', formatDate(due) + ' (ภายใน ' + dueDays + ' วัน)', true]],
+        note: '1. บันทึกรายงาน RCA ฉบับสมบูรณ์ในระบบ\n2. บันทึกการแก้ไขในระบบ HRMS' });
       sheet.getRange(i + 2, 8).setValue(notified + 'due3,');
       notified += 'due3,';
     }
@@ -382,7 +447,9 @@ function checkAndNotify() {
         + '📋 เรื่อง: ' + title + '\n'
         + '📆 ประชุม RCA เมื่อ: ' + dateStr + '\n\n'
         + '⚠️ กรุณาส่งรายงานฉบับสมบูรณ์และบันทึกในระบบ HRMS วันนี้';
-      sendLineMessage(msg3);
+      sendLineMessage(msg3, { color: '#c0392b', head: '🔔 วันนี้ครบกำหนดส่งรายงาน RCA', title: title,
+        rows: [['หน่วยงาน', dept, true], ['ประชุม RCA', dateStr]],
+        note: 'กรุณาส่งรายงานฉบับสมบูรณ์และบันทึกในระบบ HRMS วันนี้' });
       sheet.getRange(i + 2, 8).setValue(notified + 'due0,');
     }
   }
@@ -421,7 +488,22 @@ function saveSchedule(schedules) {
   }
 }
 
-// ทดสอบส่ง Line
+// ทดสอบส่ง Line (การ์ด ถ้าไม่ได้จะเป็นข้อความธรรมดา)
 function testLineNotification() {
-  sendLineMessage('🔔 ทดสอบแจ้งเตือน RCA Management System\nระบบแจ้งเตือนทำงานปกติ');
+  sendLineMessage('🔔 ทดสอบแจ้งเตือน RCA Management System\nระบบแจ้งเตือนทำงานปกติ', {
+    color: '#27ae60', head: '🔔 ทดสอบการแจ้งเตือน', title: 'ระบบแจ้งเตือน RCA ทำงานปกติ',
+    rows: [['ส่งถึง', 'กลุ่มนี้'], ['รูปแบบ', 'ข้อความการ์ด']], note: 'ถ้าเห็นการ์ดนี้ แปลว่าตั้งค่าเรียบร้อยแล้ว' });
+}
+
+// ดูตัวอย่างการ์ดทั้ง 3 แบบในกลุ่ม (ไม่บันทึกสถานะแจ้งเตือน)
+function testAllCards() {
+  sendLineMessage('ตัวอย่าง: อีก 3 วัน ประชุม RCA', { color: '#1a5276', head: '📅 อีก 3 วัน ประชุม RCA', title: 'RCA: ตัวอย่างเรื่อง',
+    rows: [['หน่วยงาน', 'งานพยาบาลแผนก ER', true], ['วันที่', '10/12/2026', true], ['เวลา', '13:30'], ['สถานที่', 'ห้องประชุม 2']],
+    note: 'กรุณาเตรียมข้อมูลและผู้เข้าร่วมให้พร้อม' });
+  sendLineMessage('ตัวอย่าง: อีก 3 วัน ครบกำหนดส่งรายงาน', { color: '#e67e22', head: '⏳ อีก 3 วัน ครบกำหนดส่งรายงาน RCA', title: 'RCA: ตัวอย่างเรื่อง',
+    rows: [['หน่วยงาน', 'งานพยาบาลแผนก ER', true], ['ประชุม RCA', '03/12/2026'], ['ครบกำหนดส่ง', '10/12/2026 (ภายใน 7 วัน)', true]],
+    note: '1. บันทึกรายงาน RCA ฉบับสมบูรณ์ในระบบ\n2. บันทึกการแก้ไขในระบบ HRMS' });
+  sendLineMessage('ตัวอย่าง: วันนี้ครบกำหนดส่งรายงาน', { color: '#c0392b', head: '🔔 วันนี้ครบกำหนดส่งรายงาน RCA', title: 'RCA: ตัวอย่างเรื่อง',
+    rows: [['หน่วยงาน', 'งานพยาบาลแผนก ER', true], ['ประชุม RCA', '03/12/2026']],
+    note: 'กรุณาส่งรายงานฉบับสมบูรณ์และบันทึกในระบบ HRMS วันนี้' });
 }

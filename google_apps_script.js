@@ -142,27 +142,59 @@ function doPost(e) {
 
 // ===== Line Webhook Handler =====
 // ตั้ง Webhook URL ใน LINE Developers = URL ของ Web app นี้ แล้วเปิด "Use webhook"
-// - เชิญบอทเข้ากลุ่ม → บอทตอบ Group ID ในกลุ่ม และจดไว้ที่ชีต "Line_IDs"
-// - หรือพิมพ์ groupid ในกลุ่ม → บอทตอบ Group ID
-// เพื่อความปลอดภัย ระบบไม่เปลี่ยนกลุ่มปลายทางเอง ต้องนำ ID ไปใส่ใน Script Properties (LINE_GROUP_ID) ด้วยตนเอง
-// (Apps Script อ่าน header ลายเซ็นของ LINE ไม่ได้ จึงไม่ยอมให้ข้อความจากภายนอกเปลี่ยนปลายทาง)
+// - เชิญบอทเข้ากลุ่ม → บอททักทายในกลุ่ม (ไม่แสดง Group ID) และจด ID ไว้ที่ชีต "Line_IDs"
+// - ผู้ดูแลรันฟังก์ชัน useLatestGroupId() จาก Apps Script → ตั้ง LINE_GROUP_ID ให้อัตโนมัติ
+//   (ไม่ต้องคัดลอก ID เอง และคนในกลุ่มไม่เห็น ID)
+// - ถ้าตั้ง ADMIN_LINE_USER_ID ไว้ บอทจะส่ง Group ID ให้ผู้ดูแลทางแชทส่วนตัวด้วย
+//   หา User ID ของตัวเอง: แชทส่วนตัวกับน้องริ้กกี้ แล้วพิมพ์ myid
+// เพื่อความปลอดภัย webhook ไม่เปลี่ยนกลุ่มปลายทางเอง (Apps Script อ่าน header ลายเซ็นของ LINE ไม่ได้)
 function handleLineEvents(events) {
   for (var i = 0; i < events.length; i++) {
     var ev = events[i] || {};
     var src = ev.source || {};
+    var text = ev.type === 'message' && ev.message && ev.message.type === 'text' ? String(ev.message.text || '').trim() : '';
+
+    // แชทส่วนตัว: พิมพ์ myid เพื่อดู User ID ของตัวเอง (เห็นเฉพาะคนที่พิมพ์)
+    if (src.type === 'user' && /^(myid|my id|ไอดีของฉัน)$/i.test(text) && ev.replyToken && LINE_TOKEN) {
+      lineApi('reply', { replyToken: ev.replyToken, messages: [{ type: 'text',
+        text: 'User ID ของคุณ:\n' + src.userId + '\n\nถ้าเป็นผู้ดูแลระบบ ใส่ค่านี้ใน Script Properties ชื่อ ADMIN_LINE_USER_ID เพื่อรับ Group ID ทางแชทส่วนตัว' }] });
+      continue;
+    }
+
     var id = src.groupId || src.roomId || '';
     if (!id) continue;
     var isJoin = ev.type === 'join';
-    var asked = ev.type === 'message' && ev.message && ev.message.type === 'text' &&
-                /^\s*(groupid|group id|ไอดีกลุ่ม)\s*$/i.test(ev.message.text || '');
+    var asked = /^(groupid|group id|ไอดีกลุ่ม)$/i.test(text);
     if (!isJoin && !asked) continue;
     try { saveLineId(src.groupId ? 'group' : 'room', id, isJoin ? 'บอทถูกเชิญเข้ากลุ่ม' : 'ขอ Group ID ในกลุ่ม'); } catch (e) {}
-    if (ev.replyToken && LINE_TOKEN) {
-      lineApi('reply', { replyToken: ev.replyToken, messages: [{ type: 'text',
-        text: 'สวัสดีครับ น้องริ้กกี้ RM พร้อมแจ้งเตือนกำหนดการ RCA\n\nGroup ID ของกลุ่มนี้:\n' + id +
-              '\n\nให้ผู้ดูแลระบบนำ ID นี้ไปใส่ใน Script Properties ชื่อ LINE_GROUP_ID' }] });
+    if (!LINE_TOKEN) continue;
+    var adminId = SCRIPT_PROPS.getProperty('ADMIN_LINE_USER_ID') || '';
+    if (adminId) {
+      lineApi('push', { to: adminId, messages: [{ type: 'text',
+        text: '🔐 Group ID ของกลุ่มที่เชิญน้องริ้กกี้ (เห็นเฉพาะคุณ):\n' + id +
+              '\n\nตั้งเป็นกลุ่มแจ้งเตือน: รันฟังก์ชัน useLatestGroupId ใน Apps Script' }] });
+    }
+    if (ev.replyToken) {
+      lineApi('reply', { replyToken: ev.replyToken, messages: [{ type: 'text', text: isJoin
+        ? 'สวัสดีครับ 🙏 น้องริ้กกี้ RM พร้อมแจ้งเตือนกำหนดการ RCA และข่าวสารจากระบบ RCA Management System'
+        : 'บันทึกรหัสกลุ่มไว้ให้ผู้ดูแลระบบแล้วครับ' + (adminId ? ' (ส่งทางแชทส่วนตัว)' : ' (ดูในชีต Line_IDs)') }] });
     }
   }
+}
+
+// รันจาก Apps Script Editor: ตั้งกลุ่มแจ้งเตือนเป็นกลุ่มล่าสุดที่เชิญน้องริ้กกี้ (จากชีต Line_IDs)
+function useLatestGroupId() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Line_IDs');
+  if (!sheet || sheet.getLastRow() < 2) { Logger.log('ยังไม่มี Group ID — เชิญน้องริ้กกี้เข้ากลุ่มก่อน'); return; }
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (rows[i][0] === 'group' || rows[i][0] === 'room') {
+      SCRIPT_PROPS.setProperty('LINE_GROUP_ID', String(rows[i][1]));
+      Logger.log('ตั้ง LINE_GROUP_ID เรียบร้อย (บันทึกเมื่อ ' + rows[i][3] + ') — รัน testLineNotification เพื่อทดสอบ');
+      return;
+    }
+  }
+  Logger.log('ไม่พบ Group ID ในชีต Line_IDs');
 }
 
 // หมายเหตุ: Google Apps Script Web App ตอบ 302 redirect ซึ่ง Line Webhook

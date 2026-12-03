@@ -41,6 +41,10 @@ Get-File "$base/deploy.ps1" "$root\deploy.ps1.new"
 Write-Host ''
 Write-Host '== Step 2/3: verifying files ==' -ForegroundColor Cyan
 
+# Show which app version is about to be deployed (also shown in the site footer)
+$ver = Select-String -Path "$root\public\index.html" -Pattern 'name="app-version" content="([^"]+)"' | Select-Object -First 1
+if ($ver) { Write-Host ("  Version to deploy: " + $ver.Matches[0].Groups[1].Value) -ForegroundColor Yellow }
+
 $checks = @(
     @{ Path = "$root\public\index.html"; Pattern = 'AIzaSy';        Label = 'index.html has Firebase API key' },
     @{ Path = "$root\public\index.html"; Pattern = 'WelcomeNotice'; Label = 'index.html is the latest version' },
@@ -80,4 +84,5 @@ if (Test-Path "$root\deploy.ps1.new") { Move-Item -Force "$root\deploy.ps1.new" 
 
 Write-Host ''
 Write-Host 'Done. Open https://rca-up-hospital.web.app and press Ctrl+Shift+R' -ForegroundColor Green
+if ($ver) { Write-Host ("The footer of the site should now show v" + $ver.Matches[0].Groups[1].Value) -ForegroundColor Green }
 Write-Host ''

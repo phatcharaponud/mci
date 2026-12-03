@@ -41,6 +41,7 @@ await t('อนุมัติแล้ว → ย้ายหน่วยงา
 await t('อนุมัติแล้ว → เปลี่ยนชื่อตัวเอง', false, () => updateDoc(doc(er1, 'users/er1'), { fullName: 'Someone Else' }));
 await t('อนุมัติแล้ว → เปลี่ยน role เป็น admin', false, () => updateDoc(doc(er1, 'users/er1'), { role: 'admin' }));
 await t('อนุมัติแล้ว → ตั้ง PIN ใหม่', true, () => updateDoc(doc(er1, 'users/er1'), { pinHash: 'h2', pinSalt: 's', pinFails: 0, pinLockUntil: null }));
+await t('อนุมัติแล้ว → บันทึกเวลาเปิดดูกระดาน', true, () => updateDoc(doc(er1, 'users/er1'), { boardSeenAt: new Date() }));
 await t('อนุมัติแล้ว → บันทึก PIN ผิด/ล็อก', true, () => updateDoc(doc(er1, 'users/er1'), { pinFails: 3, pinLockUntil: Date.now() + 900000 }));
 await t('ถูกปฏิเสธ → ตั้งตัวเองกลับเป็น pending (ขอใหม่)', true, () => updateDoc(doc(rej, 'users/rej'), { status: 'pending' }));
 await t('ถูกปฏิเสธ → ตั้งตัวเองเป็น approved', false, () => updateDoc(doc(as('rej'), 'users/rej'), { status: 'approved' }));

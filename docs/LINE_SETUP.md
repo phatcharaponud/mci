@@ -2,6 +2,7 @@
 
 ระบบส่งแจ้งเตือนเป็น **ข้อความการ์ด** (Flex Message) ถ้าส่งการ์ดไม่สำเร็จจะส่งเป็น **ข้อความธรรมดา** แทนอัตโนมัติ
 ส่งจาก Google Apps Script (`google_apps_script.js`) วันละครั้ง
+Token และ Group ID เก็บใน **Script Properties** ของ Apps Script ไม่เขียนไว้ในโค้ด
 
 | การ์ด | สีหัวการ์ด | ส่งเมื่อ |
 |---|---|---|
@@ -29,10 +30,12 @@
 ## ขั้นที่ 3 — ใส่ Token และ Deploy Apps Script
 
 1. เปิด Google Sheet ของระบบ → **ส่วนขยาย → Apps Script**
-2. วางโค้ดจาก `google_apps_script.js` ฉบับล่าสุด แล้วใส่ Token ที่บรรทัด
-   `var LINE_TOKEN = '...';`
-3. **Deploy → Manage deployments → แก้ไข (ดินสอ) → Version: New version → Deploy**
-4. คัดลอก **Web app URL** (ลงท้ายด้วย `/exec`)
+2. **สำรองโค้ดเดิมก่อน**: กด Ctrl+A ในไฟล์ `Code.gs` → คัดลอกไปเก็บ (เช่น วางใน Google Doc) — ถ้าโค้ดเดิมมี `var LINE_TOKEN = '...'` ที่มีค่าอยู่ ให้จดไว้
+3. วางโค้ดจาก `google_apps_script.js` ฉบับล่าสุดทับทั้งไฟล์ `Code.gs` → กด 💾 บันทึก
+4. ใส่ Token แบบไม่เขียนในโค้ด: ⚙️ **Project Settings** (เมนูซ้าย) → เลื่อนลงไป **Script Properties** → **Add script property**
+   - Property: `LINE_TOKEN` · Value: token ที่คัดลอกจากขั้นที่ 1 → **Save script properties**
+5. **Deploy → Manage deployments → แก้ไข (ดินสอ) → Version: New version → Deploy** (อย่ากด New deployment เพราะ URL จะเปลี่ยน)
+6. คัดลอก **Web app URL** (ลงท้ายด้วย `/exec`)
 
 ## ขั้นที่ 4 — ตั้ง Webhook URL
 
@@ -47,8 +50,8 @@
 2. น้องริ้กกี้จะตอบในกลุ่มว่า **"Group ID ของกลุ่มนี้: Cxxxxxxxx..."**
    - ถ้าไม่ตอบ พิมพ์ `groupid` ในกลุ่ม
    - ID ถูกจดไว้ที่ชีต **Line_IDs** ด้วย
-3. นำ ID ไปใส่ใน Apps Script ที่บรรทัด `var LINE_GROUP_ID = 'C...';`
-4. **Deploy → Manage deployments → New version → Deploy** อีกครั้ง
+3. นำ ID ไปเพิ่มใน **Project Settings → Script Properties**: Property `LINE_GROUP_ID` · Value `C...` → Save
+   (ค่าใน Script Properties มีผลทันที ไม่ต้อง Deploy ใหม่)
 
 > ระบบไม่เปลี่ยนกลุ่มปลายทางเองอัตโนมัติ เพราะ Apps Script ตรวจลายเซ็นของ LINE ไม่ได้ จึงให้ผู้ดูแลใส่ ID เองเพื่อความปลอดภัย
 
@@ -67,7 +70,7 @@
 
 | อาการ | สาเหตุที่พบบ่อย |
 |---|---|
-| Run แล้วไม่มีอะไรเข้ากลุ่ม | ยังไม่ใส่ `LINE_GROUP_ID` หรือ Token ผิด — ดู Execution log |
+| Run แล้วไม่มีอะไรเข้ากลุ่ม | ยังไม่ใส่ `LINE_GROUP_ID` / `LINE_TOKEN` ใน Script Properties หรือสะกดชื่อผิด (ตัวพิมพ์ใหญ่ทั้งหมด) — ดู Execution log |
 | Log ขึ้น `error 400` ตอนส่งการ์ด แล้วได้ข้อความธรรมดาแทน | การ์ดถูกปฏิเสธ (เช่น ข้อความยาวเกิน) ระบบส่งข้อความธรรมดาให้แล้ว |
 | Log ขึ้น `error 429` | ใช้โควตาข้อความฟรีของ LINE OA ในเดือนนั้นหมด |
 | เชิญบอทแล้วบอทไม่ตอบ | ยังไม่เปิดการเข้าร่วมกลุ่ม (ขั้นที่ 2) หรือ Webhook URL / Use webhook (ขั้นที่ 4) |

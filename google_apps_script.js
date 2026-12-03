@@ -135,7 +135,7 @@ function doPost(e) {
 // ตั้ง Webhook URL ใน LINE Developers = URL ของ Web app นี้ แล้วเปิด "Use webhook"
 // - เชิญบอทเข้ากลุ่ม → บอทตอบ Group ID ในกลุ่ม และจดไว้ที่ชีต "Line_IDs"
 // - หรือพิมพ์ groupid ในกลุ่ม → บอทตอบ Group ID
-// เพื่อความปลอดภัย ระบบไม่เปลี่ยนกลุ่มปลายทางเอง ต้องนำ ID ไปใส่ที่ LINE_GROUP_ID ด้วยตนเอง
+// เพื่อความปลอดภัย ระบบไม่เปลี่ยนกลุ่มปลายทางเอง ต้องนำ ID ไปใส่ใน Script Properties (LINE_GROUP_ID) ด้วยตนเอง
 // (Apps Script อ่าน header ลายเซ็นของ LINE ไม่ได้ จึงไม่ยอมให้ข้อความจากภายนอกเปลี่ยนปลายทาง)
 function handleLineEvents(events) {
   for (var i = 0; i < events.length; i++) {
@@ -151,7 +151,7 @@ function handleLineEvents(events) {
     if (ev.replyToken && LINE_TOKEN) {
       lineApi('reply', { replyToken: ev.replyToken, messages: [{ type: 'text',
         text: 'สวัสดีครับ น้องริ้กกี้ RM พร้อมแจ้งเตือนกำหนดการ RCA\n\nGroup ID ของกลุ่มนี้:\n' + id +
-              '\n\nให้ผู้ดูแลระบบนำ ID นี้ไปใส่ที่ LINE_GROUP_ID ใน Google Apps Script' }] });
+              '\n\nให้ผู้ดูแลระบบนำ ID นี้ไปใส่ใน Script Properties ชื่อ LINE_GROUP_ID' }] });
     }
   }
 }
@@ -162,7 +162,7 @@ function handleLineEvents(events) {
 // ถ้าต้องการ Webhook ที่ verify ผ่าน ใช้ Cloud Functions หรือ Heroku แทน
 //
 // === วิธีรับ Group ID แบบไม่ต้องใช้ Webhook ===
-// 1. ใส่ LINE_TOKEN ด้านล่าง
+// 1. ใส่ LINE_TOKEN ใน Script Properties (Project Settings)
 // 2. เชิญ Bot เข้ากลุ่ม Line
 // 3. รันฟังก์ชัน getGroupIdFromRecentChats() จาก Apps Script Editor
 // 4. ดูผลที่ Sheet "Line_IDs"
@@ -170,7 +170,7 @@ function handleLineEvents(events) {
 // ดึง Group ID จาก Bot ที่เข้าร่วมกลุ่มอยู่
 function getGroupIdFromRecentChats() {
   if (!LINE_TOKEN) {
-    Logger.log('ERROR: กรุณาใส่ LINE_TOKEN ก่อน');
+    Logger.log('ERROR: กรุณาใส่ LINE_TOKEN ใน Script Properties ก่อน');
     return;
   }
 
@@ -245,7 +245,7 @@ function saveLineId(type, id, label) {
 
 // ส่งข้อความทดสอบหา User ID ของตัวเอง (แชทส่วนตัว)
 function testSendToMyself() {
-  if (!LINE_TOKEN) { Logger.log('ใส่ LINE_TOKEN ก่อน'); return; }
+  if (!LINE_TOKEN) { Logger.log('ใส่ LINE_TOKEN ใน Script Properties ก่อน'); return; }
   try {
     var res = UrlFetchApp.fetch('https://api.line.me/v2/bot/info', {
       headers: { 'Authorization': 'Bearer ' + LINE_TOKEN }
@@ -270,7 +270,7 @@ function testSetup() {
 // วิธีตั้งค่า:
 // 1. สร้าง Line Official Account ที่ https://developers.line.biz/
 // 2. เปิด Messaging API แล้วคัดลอก Channel Access Token
-// 3. ใส่ Token ด้านล่าง
+// 3. ใส่ Token ใน Script Properties ชื่อ LINE_TOKEN (Project Settings → Script Properties)
 // 4. สร้าง Sheet ชื่อ "RCA_Schedule" (หรือจะสร้างอัตโนมัติจากฟังก์ชัน)
 // 5. ตั้ง Trigger: Apps Script > Triggers > Add Trigger
 //    - Function: checkAndNotify
@@ -279,8 +279,13 @@ function testSetup() {
 //    - Time: 08:00 - 09:00
 // =====================================================
 
-var LINE_TOKEN = ''; // ← ใส่ Line Messaging API Channel Access Token
-var LINE_GROUP_ID = ''; // ← ใส่ Group ID ของกลุ่ม RM (ขึ้นต้นด้วย C...) หรือ User ID
+// ค่าลับไม่เขียนไว้ในโค้ด — เก็บใน Script Properties:
+//   Apps Script → ⚙️ Project Settings → Script Properties → Add script property
+//   LINE_TOKEN    = Channel access token (long-lived)
+//   LINE_GROUP_ID = Group ID ของกลุ่ม RM (ขึ้นต้นด้วย C...)
+var SCRIPT_PROPS = PropertiesService.getScriptProperties();
+var LINE_TOKEN = SCRIPT_PROPS.getProperty('LINE_TOKEN') || '';
+var LINE_GROUP_ID = SCRIPT_PROPS.getProperty('LINE_GROUP_ID') || '';
 var USE_FLEX = true;    // true = ส่งเป็นข้อความการ์ด (ถ้าส่งไม่สำเร็จจะส่งเป็นข้อความธรรมดาแทน), false = ข้อความธรรมดาเสมอ
 var APP_URL = 'https://rca-up-hospital.web.app/?openExternalBrowser=1#cal';
 
@@ -323,7 +328,7 @@ function lineApi(kind, payload) {
 // message = ข้อความธรรมดา (ใช้เป็นข้อความสำรอง), card = {color, head, title, rows:[[ป้าย, ค่า]], note}
 function sendLineMessage(message, card) {
   if (!LINE_TOKEN || !LINE_GROUP_ID) {
-    Logger.log('LINE_TOKEN หรือ LINE_GROUP_ID ยังไม่ได้ตั้งค่า');
+    Logger.log('LINE_TOKEN หรือ LINE_GROUP_ID ยังไม่ได้ตั้งค่าใน Script Properties');
     return false;
   }
   if (USE_FLEX && card) {

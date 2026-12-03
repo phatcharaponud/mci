@@ -1,0 +1,29 @@
+rules_version = '2';
+// กฎ Firebase Storage ของ RCA Management System
+// ไฟล์แนบที่ระบบรองรับ: JPG / PNG / PDF ไม่เกิน 10 MB (ตรงกับที่หน้าเว็บตรวจไว้)
+// - rca-attachments/{rcaId}/...   ไฟล์แนบในแบบฟอร์ม RCA
+// - post-attachments/{postId}/... ไฟล์แนบในกระดานแลกเปลี่ยน
+// ผู้ที่ล็อกอินด้วยบัญชี @up.ac.th อัปโหลดได้ / แก้ไขหรือลบไฟล์เดิมไม่ได้
+// (ลิงก์ดาวน์โหลดที่ระบบเก็บไว้ในเอกสาร มีรหัสเฉพาะไฟล์อยู่แล้ว)
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isUpUser() {
+      return request.auth != null && request.auth.token.email != null &&
+             request.auth.token.email.matches('.*@up[.]ac[.]th$');
+    }
+    function isAllowedFile() {
+      return request.resource.size <= 10 * 1024 * 1024 + 65536 &&
+             request.resource.contentType.matches('image/jpeg|image/png|application/pdf');
+    }
+
+    match /rca-attachments/{rcaId}/{fileName} {
+      allow read: if isUpUser();
+      allow create: if isUpUser() && isAllowedFile() && resource == null;
+    }
+
+    match /post-attachments/{postId}/{fileName} {
+      allow read: if isUpUser();
+      allow create: if isUpUser() && isAllowedFile() && resource == null;
+    }
+  }
+}

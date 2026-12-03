@@ -1130,28 +1130,35 @@ function BoardV({user,userData,isAdmin}){
         attachments:[]
       });
       const postId=docRef.id;
-      // Upload files and collect metadata
-      const attachments=[];
+      // อัปโหลดไฟล์ทีละไฟล์ — ไฟล์ไหนไม่สำเร็จก็ข้ามไป ไม่ให้ขั้นตอนอื่น (เช่น ประกาศ LINE) หยุดตาม
+      const attachments=[],failed=[];
       for(const item of postAttachFiles){
         if(item._isLink){
           attachments.push({name:item.url,type:'link',url:item.url,size:0});
         }else{
-          const ref=storage.ref('post-attachments/'+postId+'/'+Date.now()+'_'+item.name);
-          await ref.put(item);
-          const url=await ref.getDownloadURL();
-          attachments.push({name:item.name,type:item.type,size:item.size,url:url});
+          try{
+            const ref=storage.ref('post-attachments/'+postId+'/'+Date.now()+'_'+item.name);
+            await ref.put(item);
+            const url=await ref.getDownloadURL();
+            attachments.push({name:item.name,type:item.type,size:item.size,url:url});
+          }catch(err){console.error('upload failed',item.name,err);failed.push(item.name)}
         }
       }
       if(attachments.length>0){
         await db.collection('posts').doc(postId).update({attachments:attachments});
       }
-      // ประชาสัมพันธ์ผ่านน้องริ้กกี้ (ถ้าติ๊ก)
+      // ประชาสัมพันธ์ผ่านน้องริ้กกี้ (ถ้าติ๊ก) — ส่งทันที ไม่ต้องรอรอบแจ้งเตือนตอนเช้า
+      let lineFail=false;
       if(notifyLine){
         const ok=await announcePostToLine({id:postId,title:title.trim(),category});
         if(ok)await db.collection('posts').doc(postId).update({lineAnnouncedAt:firebase.firestore.FieldValue.serverTimestamp()});
-        else alert('บันทึกโพสต์แล้ว แต่ส่งประกาศทาง LINE ไม่สำเร็จ');
+        else lineFail=true;
       }
       sTitle('');sContent('');sCat('RCA');sPostAttachFiles([]);sPostLinkUrl('');sNotifyLine(false);sSF(false);
+      const warn=[];
+      if(failed.length)warn.push('แนบไฟล์ไม่สำเร็จ '+failed.length+' ไฟล์: '+failed.join(', ')+'\nโพสต์ถูกบันทึกโดยไม่มีไฟล์ดังกล่าว หากต้องการแนบ ให้ลบโพสต์แล้วโพสต์ใหม่');
+      if(lineFail)warn.push('ส่งประกาศทาง LINE ไม่สำเร็จ — กดปุ่ม "📣 แจ้งผ่านน้องริ้กกี้" ที่โพสต์เพื่อลองใหม่');
+      if(warn.length)alert('บันทึกโพสต์แล้ว\n\n'+warn.join('\n\n'));
     }catch(e){alert('เกิดข้อผิดพลาด: '+e.message)}
     sPostUploading(false);
   };
@@ -1262,6 +1269,11 @@ function BoardV({user,userData,isAdmin}){
             {p.lineAnnouncedAt&&<span title="ประชาสัมพันธ์ในกลุ่ม LINE RM ผ่านน้องริ้กกี้แล้ว" style={{marginLeft:8,fontSize:11,color:'#b9770e',background:'#fff3e0',border:'1px solid #f5cba7',borderRadius:10,padding:'1px 8px',whiteSpace:'nowrap'}}>📣 แจ้งผ่านน้องริ้กกี้แล้ว</span>}
           </div>
           <div style={{display:'flex',gap:4}}>
+            {!p.lineAnnouncedAt&&(p.authorUid===user.uid||isAdmin)&&<button className="btn btn-sm btn-o" title="ส่งการ์ดข่าวสารโพสต์นี้เข้ากลุ่ม LINE RM" style={{padding:'2px 8px',fontSize:11}}
+              onClick={async()=>{if(!confirm('ส่งประกาศโพสต์ "'+(p.title||'')+'" เข้ากลุ่ม LINE RM ผ่านน้องริ้กกี้?'))return;
+                const ok=await announcePostToLine({id:p.id,title:p.title||'',category:p.category});
+                if(ok){db.collection('posts').doc(p.id).update({lineAnnouncedAt:firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{});alert('ส่งคำขอประกาศแล้ว การ์ดจะเข้ากลุ่มภายในไม่กี่วินาที')}
+                else alert('ส่งประกาศไม่สำเร็จ กรุณาลองใหม่')}}>📣 แจ้งผ่านน้องริ้กกี้</button>}
             {p.authorUid===user.uid&&<button className="btn btn-sm btn-w" onClick={()=>startEdit(p)} style={{padding:'2px 8px',fontSize:11}}>แก้ไข</button>}
             {isAdmin&&<button className="btn btn-sm btn-d" onClick={()=>hDelete(p.id)} style={{padding:'2px 8px',fontSize:11}}>ลบ</button>}
           </div>

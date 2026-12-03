@@ -31,6 +31,13 @@ Get-File "$base/firebase.json" "$root\firebase.json"
 # cannot read or save their RCA records.
 Get-File "$base/firestore.rules" "$root\firestore.rules"
 
+# Storage security rules (file attachments). firebase.json lists them, so the
+# deploy fails if this file is missing.
+Get-File "$base/storage.rules" "$root\storage.rules"
+
+# Keep this script itself up to date for the next run.
+Get-File "$base/deploy.ps1" "$root\deploy.ps1.new"
+
 Write-Host ''
 Write-Host '== Step 2/3: verifying files ==' -ForegroundColor Cyan
 
@@ -38,7 +45,9 @@ $checks = @(
     @{ Path = "$root\public\index.html"; Pattern = 'AIzaSy';        Label = 'index.html has Firebase API key' },
     @{ Path = "$root\public\index.html"; Pattern = 'WelcomeNotice'; Label = 'index.html is the latest version' },
     @{ Path = "$root\firestore.rules";   Pattern = 'match /rca/';   Label = 'firestore.rules has RCA rules' },
-    @{ Path = "$root\firebase.json";     Pattern = 'firestore';     Label = 'firebase.json deploys Firestore rules' }
+    @{ Path = "$root\firebase.json";     Pattern = 'firestore';     Label = 'firebase.json deploys Firestore rules' },
+    @{ Path = "$root\storage.rules";     Pattern = 'post-attachments'; Label = 'storage.rules has attachment rules' },
+    @{ Path = "$root\firebase.json";     Pattern = 'storage.rules'; Label = 'firebase.json deploys Storage rules' }
 )
 $failed = $false
 foreach ($c in $checks) {
@@ -65,6 +74,9 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "firebase deploy failed (exit code $LASTEXITCODE). See the messages above." -ForegroundColor Red
     exit $LASTEXITCODE
 }
+
+# Replace this script with the downloaded copy (takes effect next run)
+if (Test-Path "$root\deploy.ps1.new") { Move-Item -Force "$root\deploy.ps1.new" "$root\deploy.ps1" }
 
 Write-Host ''
 Write-Host 'Done. Open https://rca-up-hospital.web.app and press Ctrl+Shift+R' -ForegroundColor Green

@@ -645,34 +645,37 @@ function verifyFirebaseUser(idToken) {
   if (!idToken) throw new Error('no token');
   var res = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    // ถ้า API key ถูกจำกัดให้ใช้จากเว็บ RCA เท่านั้น ต้องส่ง Referer ของเว็บไปด้วย
+    headers: { Referer: 'https://rca-up-hospital.web.app/' },
     payload: JSON.stringify({ idToken: idToken })
   });
-  if (res.getResponseCode() !== 200) throw new Error('invalid token');
+  if (res.getResponseCode() !== 200) throw new Error('ตรวจ token ไม่ผ่าน (HTTP ' + res.getResponseCode() + '): ' + res.getContentText().substring(0, 300));
   var u = (JSON.parse(res.getContentText()).users || [])[0];
   if (!u || !/@up\.ac\.th$/i.test(u.email || '')) throw new Error('not an up.ac.th account');
   var doc = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + FIREBASE_PROJECT +
     '/databases/(default)/documents/users/' + encodeURIComponent(u.localId), {
     headers: { Authorization: 'Bearer ' + idToken }, muteHttpExceptions: true });
-  if (doc.getResponseCode() !== 200) throw new Error('user record not readable');
+  if (doc.getResponseCode() !== 200) throw new Error('อ่านข้อมูลผู้ใช้ไม่ได้ (HTTP ' + doc.getResponseCode() + '): ' + doc.getContentText().substring(0, 300));
   var f = JSON.parse(doc.getContentText()).fields || {};
   var val = function(k) { return f[k] && f[k].stringValue ? f[k].stringValue : ''; };
-  if (val('status') !== 'approved') throw new Error('user not approved');
+  if (val('status') !== 'approved') throw new Error('ผู้ใช้ยังไม่ได้รับอนุมัติ (status=' + val('status') + ')');
   return { uid: u.localId, email: u.email, fullName: val('fullName') || u.email, department: val('department') };
 }
 
 function announceBoardPost(idToken, data) {
   var user;
-  try { user = verifyFirebaseUser(idToken); } catch (e) { Logger.log('announce rejected: ' + e.message); return { status: 'error', message: 'unauthorized' }; }
+  Logger.log('ได้รับคำขอประกาศ: ' + String(data.title || '').substring(0, 80));
+  try { user = verifyFirebaseUser(idToken); } catch (e) { Logger.log('ไม่ส่งประกาศ: ' + e.message); return { status: 'error', message: 'unauthorized' }; }
   var title = String(data.title || '').replace(/\s+/g, ' ').trim().substring(0, 150);
   if (!title) return { status: 'error', message: 'no title' };
   var cache = CacheService.getScriptCache();
   // กันส่งซ้ำโพสต์เดิม และจำกัดจำนวนครั้ง
   var postKey = 'ann_post_' + String(data.postId || title).substring(0, 100);
-  if (cache.get(postKey)) return { status: 'ok', duplicate: true };
+  if (cache.get(postKey)) { Logger.log('ไม่ส่งซ้ำ: โพสต์นี้เพิ่งประกาศไปแล้ว'); return { status: 'ok', duplicate: true }; }
   var userKey = 'ann_user_' + user.uid, totalKey = 'ann_total';
   var nUser = parseInt(cache.get(userKey) || '0', 10), nTotal = parseInt(cache.get(totalKey) || '0', 10);
-  if (nUser >= ANNOUNCE_PER_USER_HOUR || nTotal >= ANNOUNCE_TOTAL_HOUR) return { status: 'error', message: 'rate limited' };
-  cache.put(postKey, '1', 21600); cache.put(userKey, String(nUser + 1), 3600); cache.put(totalKey, String(nTotal + 1), 3600);
+  if (nUser >= ANNOUNCE_PER_USER_HOUR || nTotal >= ANNOUNCE_TOTAL_HOUR) { Logger.log('ไม่ส่งประกาศ: เกินจำนวนที่กำหนดต่อชั่วโมง'); return { status: 'error', message: 'rate limited' }; }
+  cache.put(userKey, String(nUser + 1), 3600); cache.put(totalKey, String(nTotal + 1), 3600);
 
   var when = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm') + ' น.';
   var cat = data.category === 'RM News' ? 'RM News' : 'RCA';
@@ -686,6 +689,7 @@ function announceBoardPost(idToken, data) {
   var ok = sendLineMessage(text, { color: '#16a085', head: '📣 ข่าวสารใหม่ จากกระดานแลกเปลี่ยน', title: title,
     rows: [['หมวด', cat, true], ['วันที่แจ้ง', when], ['ผู้แจ้ง', author]],
     btn: 'อ่านในระบบ RCA', url: BOARD_URL });
+  if (ok) cache.put(postKey, '1', 21600); // จดว่าประกาศแล้วเฉพาะเมื่อส่งสำเร็จ จะได้กดส่งใหม่ได้ถ้าครั้งแรกล้มเหลว
   return { status: ok ? 'ok' : 'error' };
 }
 

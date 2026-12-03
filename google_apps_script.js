@@ -89,6 +89,13 @@ function doPost(e) {
       return ContentService.createTextOutput(JSON.stringify({ status: 'ok' })).setMimeType(ContentService.MimeType.JSON);
     }
 
+    // น้องริ้กกี้ AI (เรียก Gemini ด้วย key ที่เก็บใน Script Properties)
+    if (parsed.action === 'ai') {
+      var ar;
+      try { ar = handleAiRequest(parsed); } catch (e) { Logger.log('AI error: ' + e.message); ar = { status: 'error', message: 'เกิดข้อผิดพลาดที่ Apps Script: ' + e.message }; }
+      return ContentService.createTextOutput(JSON.stringify(ar)).setMimeType(ContentService.MimeType.JSON);
+    }
+
     // ประกาศโพสต์ใหม่จากกระดานแลกเปลี่ยน (ต้องมาก่อนส่วนบันทึก RCA ด้านล่าง)
     if (parsed.action === 'announce') {
       var r = announceBoardPost(parsed.idToken, parsed.data || {});
@@ -699,6 +706,135 @@ function testAnnounceCard() {
     title: 'ตัวอย่างหัวข้อข่าว RM News', rows: [['หมวด', 'RM News', true],
     ['วันที่แจ้ง', Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm') + ' น.'], ['ผู้แจ้ง', 'ผู้ใช้ ตัวอย่าง · งานบริหารความเสี่ยง']],
     btn: 'อ่านในระบบ RCA', url: BOARD_URL });
+}
+
+// =====================================================
+// ===== น้องริ้กกี้ AI: เรียก Gemini ผ่าน Apps Script =====
+// =====================================================
+// API key เก็บใน Script Properties ชื่อ GEMINI_API_KEY (เบราว์เซอร์ของผู้ใช้ไม่เห็น key อีกต่อไป)
+// หน้าเว็บส่ง Firebase ID token + บทสนทนามา → ตรวจผู้ใช้ (อนุมัติแล้ว) → ตัดข้อมูลส่วนบุคคลซ้ำ → ส่ง Gemini
+var AI_MODEL = 'gemini-2.5-flash';
+var AI_PER_USER_HOUR = 40;   // จำกัดคำถามต่อคนต่อชั่วโมง
+var AI_TOTAL_HOUR = 400;     // จำกัดรวมทั้งระบบต่อชั่วโมง
+var AI_SYS = 'คุณชื่อ "น้องริ้กกี้" ผู้ช่วย AI ด้านการบริหารความเสี่ยงและการวิเคราะห์สาเหตุราก (Root Cause Analysis) ของโรงพยาบาลมหาวิทยาลัยพะเยา เรียกแทนตัวเองว่า "น้องริ้กกี้" พูดจาสุภาพ เป็นกันเอง\nขอบเขตการตอบ: ตอบเฉพาะเรื่องการบริหารความเสี่ยง ความปลอดภัยผู้ป่วย อุบัติการณ์ในโรงพยาบาล การทำ RCA และคุณภาพบริการสุขภาพเท่านั้น หากถูกถามเรื่องนอกเหนือจากนี้ ให้ปฏิเสธอย่างสุภาพว่า "ขออภัยครับ ผมตอบได้เฉพาะเรื่องการบริหารความเสี่ยงและการวิเคราะห์ RCA เท่านั้น"\nกรอบการวิเคราะห์: ใช้ 2-Axis Swiss Cheese Model แยก Care Management Problems (CMPs) และปัจจัยสาเหตุ 5 Tiers ได้แก่ Tier 1 บุคคล (ผู้ป่วย/ผู้ปฏิบัติงาน), Tier 2 ทีมและลักษณะงาน, Tier 3 สิ่งแวดล้อม/เครื่องมือ/ระบบงาน/ข้อมูล, Tier 4 การบริหารและนโยบาย, Tier 5 ปัจจัยภายนอกองค์กร พร้อมระดับความรุนแรง NCC MERP (A-I) และ Safety Score (1-5)\nวิธีทำงาน: เมื่อผู้ใช้เล่าเหตุการณ์หรือแนบไฟล์ PDF ให้ (1) สรุปเหตุการณ์ที่เข้าใจ (2) ถามคำถามเพิ่มเติมครั้งละไม่เกิน 3 ข้อ เพื่อให้ได้ข้อมูลครบสำหรับแบบฟอร์ม RCA ได้แก่ หน่วยงาน, ชื่อเรื่อง, รหัสอุบัติการณ์, ระดับความรุนแรง, เกิดอะไรขึ้น/ที่ไหน/เมื่อไร, ขั้นตอนการดูแล (Flow of Steps), จุดเปลี่ยน/ปัญหา (CMP), Unsafe Act, ปัจจัยสาเหตุแต่ละ Tier (3) เมื่อข้อมูลเพียงพอ ให้วิเคราะห์สาเหตุรากและเสนอกลยุทธ์ป้องกันการเกิดซ้ำ แล้วแนะนำให้ผู้ใช้กดปุ่ม "นำลงแบบฟอร์ม RCA"\nตอบเป็นภาษาไทย กระชับ ใช้หัวข้อและรายการเพื่อให้อ่านง่าย ไม่แต่งเติมข้อเท็จจริงที่ผู้ใช้ไม่ได้ให้\nรูปแบบคำตอบ: ใช้ข้อความล้วน ห้ามใช้เครื่องหมาย Markdown เช่น ** หรือ ## ให้ใช้เลขข้อ ขีดหน้าข้อ (-) และเว้นบรรทัดแทน';
+var HRMS_SYS = 'คุณคือตัวแยกข้อมูล (data extractor) สำหรับแบบรายงานอุบัติการณ์ของระบบ HRMS โรงพยาบาล\nหน้าที่: อ่านเอกสารที่ได้รับ แล้วดึงข้อมูลออกมาเป็น JSON ตามโครงสร้างที่กำหนดเท่านั้น\nกติกาเด็ดขาด: ห้ามแต่งเติมข้อมูลที่ไม่มีในเอกสาร ช่องที่ไม่พบให้ใส่ "" (สตริงว่าง) · ตอบเป็น JSON ล้วนเท่านั้น ห้ามมีข้อความอื่น\nเอกสารเป็นภาษาไทย ให้คงข้อความภาษาไทยตามต้นฉบับ แก้เฉพาะการตัดคำ/เว้นวรรคที่ผิดพลาดจากการแปลงไฟล์';
+
+// ตัวกรองข้อมูลส่วนบุคคล (ชุดเดียวกับหน้าเว็บ) — กรองซ้ำฝั่งเซิร์ฟเวอร์ เผื่อมีการเลี่ยงตัวกรองในหน้าเว็บ
+const PII_TH='ก-๎';
+const PII_TITLE='นายแพทย์|แพทย์หญิง|นางสาว|นาง|นาย|เด็กชาย|เด็กหญิง|น\\.ส\\.|ด\\.ช\\.|ด\\.ญ\\.|ทพญ\\.|ทพ\\.|นพ\\.|พญ\\.|ภก\\.|ภญ\\.|พว\\.|ผศ\\.|รศ\\.|ดร\\.|คุณ';
+// คำที่ตามหลังคำนำหน้าแล้วไม่ใช่ชื่อคน เช่น นางพยาบาล คุณภาพ นายจ้าง
+const PII_NOT_NAME=['พยาบาล','ผดุงครรภ์','ภาพ','ค่า','สมบัติ','ธรรม','ลักษณะ','ประโยชน์','วุฒิ','ครู','หมอ','แพทย์','จ้าง','ทุน','ฟ้า','หน้า','ท่าน','ผู้ป่วย','ญาติ','เจ้าหน้าที่','ครับ','ค่ะ','คะ'];
+// คำที่นำหน้า "คุณ" แล้วยังเป็นชื่อคน (คำอื่นที่ติดหน้า "คุณ" เช่น ขอบคุณ ไม่นับ)
+const PII_KHUN_BEFORE=['ผู้ป่วย','ญาติ','ผู้รับบริการ','เจ้าหน้าที่','ชื่อ','พยาบาล','แพทย์','มารดา','บิดา','สามี','ภรรยา'];
+function piiScrub(input){
+  let text=String(input||'');const hits=[];
+  const hit=(t,s)=>{hits.push({t,s:String(s).trim()})};
+  // 1) ชื่อมีคำนำหน้า
+  const reTitle=new RegExp('('+PII_TITLE+')\\s*(['+PII_TH+']{2,24})(?:\\s+(['+PII_TH+']{2,14})(?!['+PII_TH+']))?','g');
+  text=text.replace(reTitle,(m,title,first,last,off,str)=>{
+    const before=str.slice(Math.max(0,off-14),off);
+    if(title==='คุณ'&&/[ก-๎]$/.test(before)&&!PII_KHUN_BEFORE.some(w=>before.endsWith(w)))return m;
+    if(/(ทำ|ขุน|ระบ)$/.test(before))return m;
+    if(PII_NOT_NAME.some(w=>first.startsWith(w)))return m;
+    hit('ชื่อ',m);return title+'[ชื่อ]';
+  });
+  // 2) ชื่อภาษาอังกฤษมีคำนำหน้า
+  text=text.replace(/\b(Mr|Mrs|Ms|Miss|Dr)\.?\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?/g,(m,t)=>{hit('ชื่อ',m);return t+'. [ชื่อ]'});
+  // 3) ชื่อที่ระบุหลังคำว่า "ชื่อ" เช่น "ชื่อ-สกุล: ..." หรือ "ผู้ป่วยชื่อ สมชาย ใจดี"
+  text=text.replace(new RegExp('(ชื่อ\\s*-?\\s*(?:นาม)?สกุล\\s*[:：]\\s*|ชื่อ(?:ผู้ป่วย)?\\s*[:：]\\s*|ชื่อ\\s+)(?!\\[)(['+PII_TH+'A-Za-z]{2,24}(?:\\s+['+PII_TH+'A-Za-z]{2,14}(?!['+PII_TH+']))?)','g'),(m,lab,name)=>{
+    if(PII_NOT_NAME.some(w=>name.startsWith(w))||/^(เรื่อง|หน่วยงาน|โรค|ยา)/.test(name)||new RegExp('^('+PII_TITLE+')').test(name))return m;
+    hit('ชื่อ',name);return lab+'[ชื่อ]';
+  });
+  // 4) HN / AN
+  text=text.replace(/\b(HN|AN|H\.N\.|A\.N\.)\s*[.:#]?\s*\d[\d\-\/]{3,}/gi,(m,t)=>{hit(t.replace(/\./g,'').toUpperCase(),m);return t.replace(/\./g,'').toUpperCase()+' [ลบ]'});
+  // 5) เลขบัตรประชาชน 13 หลัก
+  text=text.replace(/\b\d[- ]?\d{4}[- ]?\d{5}[- ]?\d{2}[- ]?\d\b/g,m=>{hit('เลขบัตร',m);return '[เลขบัตร]'});
+  // 6) เบอร์โทรศัพท์
+  text=text.replace(/\b0\d{1,2}[- ]?\d{3}[- ]?\d{3,4}\b/g,m=>{hit('เบอร์โทร',m);return '[เบอร์โทร]'});
+  // 7) อีเมล
+  text=text.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g,m=>{hit('อีเมล',m);return '[อีเมล]'});
+  return{text,hits};
+}
+
+// ตรวจผู้ใช้แบบจำผลไว้ 10 นาที (token เดิม) เพื่อให้คำถามถัดไปเร็วขึ้น
+function verifyUserCached(idToken) {
+  var cache = CacheService.getScriptCache();
+  var h = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(idToken || ''))).substring(0, 40);
+  var hit = cache.get('auth_' + h);
+  if (hit) return JSON.parse(hit);
+  var u = verifyFirebaseUser(idToken);
+  cache.put('auth_' + h, JSON.stringify(u), 600);
+  return u;
+}
+
+// รับเฉพาะค่าตั้งค่าที่ปลอดภัยจากหน้าเว็บ
+function aiGenConfig(c) {
+  c = c || {};
+  var out = { temperature: Math.min(1, Math.max(0, Number(c.temperature) || 0.4)),
+              maxOutputTokens: Math.min(8192, Math.max(256, parseInt(c.maxOutputTokens, 10) || 4096)) };
+  if (c.responseMimeType === 'application/json') out.responseMimeType = 'application/json';
+  if (c.thinkingConfig && c.thinkingConfig.thinkingBudget === 0) out.thinkingConfig = { thinkingBudget: 0 };
+  return out;
+}
+
+function handleAiRequest(p) {
+  var key = SCRIPT_PROPS.getProperty('GEMINI_API_KEY') || '';
+  if (!key) return { status: 'error', message: 'ยังไม่ได้ตั้งค่า GEMINI_API_KEY ใน Apps Script (Project Settings → Script Properties)' };
+  var user;
+  try { user = verifyUserCached(p.idToken); }
+  catch (e) { Logger.log('AI: ปฏิเสธ — ' + e.message); return { status: 'error', message: 'ยืนยันตัวตนไม่สำเร็จ กรุณาออกจากระบบแล้วเข้าใหม่' }; }
+
+  var cache = CacheService.getScriptCache();
+  var uKey = 'ai_u_' + user.uid, tKey = 'ai_total';
+  var nU = parseInt(cache.get(uKey) || '0', 10), nT = parseInt(cache.get(tKey) || '0', 10);
+  if (nU >= AI_PER_USER_HOUR) return { status: 'error', message: 'ใช้น้องริ้กกี้ครบ ' + AI_PER_USER_HOUR + ' ครั้งในชั่วโมงนี้แล้ว กรุณารอสักครู่' };
+  if (nT >= AI_TOTAL_HOUR) return { status: 'error', message: 'มีผู้ใช้น้องริ้กกี้จำนวนมาก กรุณาลองใหม่ภายหลัง' };
+  cache.put(uKey, String(nU + 1), 3600); cache.put(tKey, String(nT + 1), 3600);
+
+  // ตรวจรูปแบบบทสนทนา และตัดข้อมูลส่วนบุคคลในข้อความของผู้ใช้ซ้ำอีกชั้น
+  var contents = Array.isArray(p.contents) ? p.contents.slice(-40) : [];
+  if (!contents.length) return { status: 'error', message: 'ไม่มีข้อความ' };
+  contents = contents.map(function(m) {
+    var role = m && m.role === 'model' ? 'model' : 'user';
+    var parts = (m && Array.isArray(m.parts) ? m.parts : []).map(function(pt) {
+      if (pt && pt.inline_data && pt.inline_data.mime_type === 'application/pdf' && role === 'user') {
+        return { inline_data: { mime_type: 'application/pdf', data: String(pt.inline_data.data || '') } };
+      }
+      var t = String(pt && pt.text || '').substring(0, 60000);
+      return { text: role === 'user' ? piiScrub(t).text : t };
+    });
+    if (!parts.length) parts = [{ text: '' }];
+    return { role: role, parts: parts };
+  });
+
+  var body = { system_instruction: { parts: [{ text: p.mode === 'hrms' ? HRMS_SYS : AI_SYS }] },
+               contents: contents, generationConfig: aiGenConfig(p.genCfg) };
+  var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + AI_MODEL + ':generateContent', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body)
+  });
+  var code = res.getResponseCode(), j = {};
+  try { j = JSON.parse(res.getContentText()); } catch (e) {}
+  if (code !== 200) {
+    var msg = j.error && j.error.message ? j.error.message : ('HTTP ' + code);
+    Logger.log('AI: Gemini error ' + code + ' — ' + msg);
+    return { status: 'error', message: code === 429 ? 'โควตา Gemini เต็มชั่วคราว กรุณาลองใหม่ในอีกสักครู่' : 'Gemini: ' + msg };
+  }
+  var cand = j.candidates && j.candidates[0];
+  var text = cand && cand.content && cand.content.parts ? cand.content.parts.map(function(x) { return x.text || ''; }).join('') : '';
+  if (!text) return { status: 'error', message: 'AI ไม่ส่งคำตอบกลับมา (สาเหตุ: ' + ((cand && cand.finishReason) || (j.promptFeedback && j.promptFeedback.blockReason) || 'ไม่ทราบ') + ') กรุณาลองอีกครั้ง' };
+  return { status: 'ok', text: text };
+}
+
+// ทดสอบว่า GEMINI_API_KEY ใช้ได้ (รันจาก Apps Script Editor — ไม่ตรวจผู้ใช้)
+function testGemini() {
+  var key = SCRIPT_PROPS.getProperty('GEMINI_API_KEY') || '';
+  if (!key) { Logger.log('ยังไม่ได้ใส่ GEMINI_API_KEY ใน Script Properties'); return; }
+  var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + AI_MODEL + ':generateContent', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+    payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ตอบสั้นๆ ว่า พร้อมใช้งาน' }] }], generationConfig: { maxOutputTokens: 50, thinkingConfig: { thinkingBudget: 0 } } })
+  });
+  Logger.log('HTTP ' + res.getResponseCode() + ': ' + res.getContentText().substring(0, 300));
 }
 
 // ทดสอบส่ง Line (การ์ด ถ้าไม่ได้จะเป็นข้อความธรรมดา)

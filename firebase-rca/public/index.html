@@ -1163,6 +1163,18 @@ function BoardV({user,userData,isAdmin}){
     sPostUploading(false);
   };
 
+  // ส่ง (หรือส่งซ้ำ) การ์ดประกาศโพสต์เข้ากลุ่ม LINE RM
+  const announceAgain=async(p,again)=>{
+    const msg=again
+      ?'ส่งประกาศโพสต์ "'+(p.title||'')+'" เข้ากลุ่ม LINE RM อีกครั้ง?\n\n(ถ้าการ์ดเคยเข้ากลุ่มสำเร็จภายใน 6 ชั่วโมงที่ผ่านมา ระบบจะไม่ส่งซ้ำ)'
+      :'ส่งประกาศโพสต์ "'+(p.title||'')+'" เข้ากลุ่ม LINE RM ผ่านน้องริ้กกี้?';
+    if(!confirm(msg))return;
+    const ok=await announcePostToLine({id:p.id,title:p.title||'',category:p.category});
+    if(ok){db.collection('posts').doc(p.id).update({lineAnnouncedAt:firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{});
+      alert('ส่งคำขอประกาศแล้ว การ์ดจะเข้ากลุ่มภายในไม่กี่วินาที\nถ้าไม่เข้า ให้ผู้ดูแลระบบดู Apps Script → Executions (doPost)')}
+    else alert('ส่งประกาศไม่สำเร็จ กรุณาลองใหม่');
+  };
+
   const hReply=async(postId)=>{
     if(!replyText.trim())return;
     await db.collection('posts').doc(postId).collection('replies').add({
@@ -1266,14 +1278,13 @@ function BoardV({user,userData,isAdmin}){
           <div>
             <span className="board-cat" style={{background:p.category==='RCA'?'var(--primary)':'var(--accent-warm)'}}>{p.category}</span>
             <strong style={{fontSize:15}}>{p.title}</strong>
-            {p.lineAnnouncedAt&&<span title="ประชาสัมพันธ์ในกลุ่ม LINE RM ผ่านน้องริ้กกี้แล้ว" style={{marginLeft:8,fontSize:11,color:'#b9770e',background:'#fff3e0',border:'1px solid #f5cba7',borderRadius:10,padding:'1px 8px',whiteSpace:'nowrap'}}>📣 แจ้งผ่านน้องริ้กกี้แล้ว</span>}
+            {p.lineAnnouncedAt&&((p.authorUid===user.uid||isAdmin)
+              ?<span onClick={()=>announceAgain(p,true)} title="กดเพื่อส่งประกาศเข้ากลุ่ม LINE RM อีกครั้ง" style={{marginLeft:8,fontSize:11,color:'#b9770e',background:'#fff3e0',border:'1px solid #f5cba7',borderRadius:10,padding:'1px 8px',whiteSpace:'nowrap',cursor:'pointer'}}>📣 แจ้งผ่านน้องริ้กกี้แล้ว · <u>ส่งอีกครั้ง</u></span>
+              :<span title="ประชาสัมพันธ์ในกลุ่ม LINE RM ผ่านน้องริ้กกี้แล้ว" style={{marginLeft:8,fontSize:11,color:'#b9770e',background:'#fff3e0',border:'1px solid #f5cba7',borderRadius:10,padding:'1px 8px',whiteSpace:'nowrap'}}>📣 แจ้งผ่านน้องริ้กกี้แล้ว</span>)}
           </div>
           <div style={{display:'flex',gap:4}}>
             {!p.lineAnnouncedAt&&(p.authorUid===user.uid||isAdmin)&&<button className="btn btn-sm btn-o" title="ส่งการ์ดข่าวสารโพสต์นี้เข้ากลุ่ม LINE RM" style={{padding:'2px 8px',fontSize:11}}
-              onClick={async()=>{if(!confirm('ส่งประกาศโพสต์ "'+(p.title||'')+'" เข้ากลุ่ม LINE RM ผ่านน้องริ้กกี้?'))return;
-                const ok=await announcePostToLine({id:p.id,title:p.title||'',category:p.category});
-                if(ok){db.collection('posts').doc(p.id).update({lineAnnouncedAt:firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{});alert('ส่งคำขอประกาศแล้ว การ์ดจะเข้ากลุ่มภายในไม่กี่วินาที')}
-                else alert('ส่งประกาศไม่สำเร็จ กรุณาลองใหม่')}}>📣 แจ้งผ่านน้องริ้กกี้</button>}
+              onClick={()=>announceAgain(p,false)}>📣 แจ้งผ่านน้องริ้กกี้</button>}
             {p.authorUid===user.uid&&<button className="btn btn-sm btn-w" onClick={()=>startEdit(p)} style={{padding:'2px 8px',fontSize:11}}>แก้ไข</button>}
             {isAdmin&&<button className="btn btn-sm btn-d" onClick={()=>hDelete(p.id)} style={{padding:'2px 8px',fontSize:11}}>ลบ</button>}
           </div>

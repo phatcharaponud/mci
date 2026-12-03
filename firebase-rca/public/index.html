@@ -3,6 +3,16 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script>
+// เปิดลิงก์จากแอป LINE: เบราว์เซอร์ในแอป LINE เข้าสู่ระบบ Google ไม่ได้ (sessionStorage ถูกแยก จึงขึ้น "missing initial state")
+// จึงสั่งให้ LINE เปิดหน้านี้ในเบราว์เซอร์หลักของเครื่อง (Safari / Chrome) ด้วยพารามิเตอร์ openExternalBrowser=1
+(function(){try{
+  var ua=navigator.userAgent||'',u=new URL(location.href);
+  if(/\bLine\//i.test(ua)){
+    if(u.searchParams.get('openExternalBrowser')!=='1'){u.searchParams.set('openExternalBrowser','1');location.replace(u.toString());}
+  }else if(u.searchParams.has('openExternalBrowser')){u.searchParams.delete('openExternalBrowser');history.replaceState(null,'',u.pathname+(u.search||'')+u.hash);}
+}catch(e){}})();
+</script>
 <title>RCA Management System - โรงพยาบาลมหาวิทยาลัยพะเยา</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
@@ -412,13 +422,34 @@ ${fmt==='pdf'?'<script>setTimeout(()=>window.print(),600)<\/script>':''}
 }
 
 // ===== AUTH COMPONENTS =====
+// เบราว์เซอร์ที่ฝังอยู่ในแอป (LINE, Facebook, Messenger, Instagram, WeChat ฯลฯ) — Google ไม่อนุญาตให้เข้าสู่ระบบ
+const IN_APP_UA=/(\bLine\/|FBAN|FBAV|FB_IAB|Messenger|Instagram|MicroMessenger|KAKAOTALK|; wv\))/i;
+const isInAppBrowser=()=>{try{return IN_APP_UA.test(navigator.userAgent||'')}catch(e){return false}};
+const SITE_URL='https://rca-up-hospital.web.app';
+function InAppWarn(){
+  const[copied,sCopied]=useState(false);
+  const copy=()=>{const done=()=>{sCopied(true);setTimeout(()=>sCopied(false),2500)};
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(SITE_URL).then(done,()=>prompt('คัดลอกลิงก์นี้ไปเปิดใน Safari หรือ Chrome',SITE_URL));
+    else prompt('คัดลอกลิงก์นี้ไปเปิดใน Safari หรือ Chrome',SITE_URL)};
+  return(
+    <div style={{background:'#fff3cd',border:'1.5px solid #f0b429',borderRadius:10,padding:'12px 14px',margin:'0 0 14px',textAlign:'left',fontSize:13.5,lineHeight:1.6,color:'#5c4200'}}>
+      <b>⚠️ กำลังเปิดจากในแอป (เช่น LINE)</b><br/>
+      เบราว์เซอร์ในแอปเข้าสู่ระบบด้วยอีเมลไม่ได้ กรุณาเปิดใน <b>Safari</b> หรือ <b>Chrome</b>:<br/>
+      กดปุ่ม <b>⋯ / แชร์</b> มุมจอ → <b>"เปิดในเบราว์เซอร์"</b> หรือคัดลอกลิงก์ไปเปิดเอง
+      <div style={{marginTop:8}}><button className="btn btn-sm btn-o" onClick={copy}>{copied?'✅ คัดลอกแล้ว':'📋 คัดลอกลิงก์'}</button> <span style={{fontSize:12}}>{SITE_URL}</span></div>
+    </div>
+  );
+}
+
 function LoginPage({onLogin,error}){
+  const inApp=isInAppBrowser();
   return(
     <div className="login-page">
       <div className="login-card">
         <div className="logo">🏥</div>
         <h1>RCA Management System</h1>
         <div className="sub">โรงพยาบาลมหาวิทยาลัยพะเยา</div>
+        {inApp&&<InAppWarn/>}
         <button className="google-btn" onClick={onLogin}>
           เข้าสู่ระบบด้วยอีเมล
         </button>
@@ -3012,7 +3043,12 @@ function App(){
         }
       }
     }catch(e){
-      if(e.code==='auth/popup-closed-by-user')return;
+      if(e.code==='auth/popup-closed-by-user'||e.code==='auth/cancelled-popup-request')return;
+      // เบราว์เซอร์ในแอป / ปิดป๊อปอัป / ปิดการเก็บข้อมูลเว็บ — ให้คำแนะนำเป็นภาษาไทยแทนข้อความภาษาอังกฤษ
+      if(isInAppBrowser()||['auth/web-storage-unsupported','auth/operation-not-supported-in-this-environment','auth/popup-blocked','auth/internal-error'].includes(e.code)){
+        setError('เข้าสู่ระบบในเบราว์เซอร์นี้ไม่ได้ กรุณาเปิด '+SITE_URL+' ใน Safari หรือ Chrome (ไม่ใช่เบราว์เซอร์ในแอป LINE/Facebook) และอนุญาตป๊อปอัป แล้วลองใหม่');
+        return;
+      }
       setError('เกิดข้อผิดพลาด: '+e.message);
     }
   };

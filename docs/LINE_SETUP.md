@@ -65,7 +65,8 @@ Token และ Group ID เก็บใน **Script Properties** ของ Apps
 2. อยากดูการ์ดครบ 3 แบบ: Run **testAllCards**
    - การ์ดข่าวสารจากกระดานแลกเปลี่ยน: Run **testAnnounceCard**
 3. ตั้งเวลา: เมนู **Triggers (นาฬิกา)** → Add Trigger
-   - Function: `checkAndNotify` · Event source: Time-driven · Day timer · 08:00–09:00
+   - Function: `checkAndNotify` · Event source: Time-driven · Day timer · **07:00–08:00** (ก่อนเข้างาน)
+   - ตรวจ ⚙️ Project Settings → **Time zone** ต้องเป็น **(GMT+07:00) Bangkok** ไม่เช่นนั้นเวลาส่งและการนับวันจะคลาดเคลื่อน
 
 ## ถ้าอยากได้ข้อความธรรมดาแทนการ์ด
 

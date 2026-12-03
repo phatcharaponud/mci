@@ -317,7 +317,8 @@ function testSetup() {
 //    - Function: checkAndNotify
 //    - Event source: Time-driven
 //    - Type: Day timer
-//    - Time: 08:00 - 09:00
+//    - Time: 07:00 - 08:00 (ก่อนเข้างาน)
+//    - ตรวจ Project Settings → Time zone ให้เป็น (GMT+07:00) Bangkok
 // =====================================================
 
 // ค่าลับไม่เขียนไว้ในโค้ด — เก็บใน Script Properties:

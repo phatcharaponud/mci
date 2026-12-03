@@ -112,3 +112,6 @@ Apps Script ตรวจว่าเป็นผู้ใช้ที่อน�
 6. แนะนำ: key เดิมเคยถูกส่งไปที่เบราว์เซอร์ของผู้ใช้ จึงควรสร้าง key ใหม่ใน AI Studio ใส่แทนใน Script Properties แล้วลบ key เดิมใน AI Studio
 
 เปิด/ปิดน้องริ้กกี้สำหรับทุกคน: เมนูจัดการผู้ใช้ → ปุ่ม "เปิดใช้ / ปิดน้องริ้กกี้"
+
+**เปลี่ยนโมเดล (ไม่ต้องแก้โค้ด):** Script Properties → `GEMINI_MODEL` เช่น `gemini-2.5-flash-lite` (ไม่ใส่ = `gemini-2.5-flash`) แล้วรัน testGemini
+**HTTP 402 "prepayment credits are depleted":** เครดิต Prepay หมด — เติมเครดิตใน AI Studio หรือเปลี่ยนไปใช้ key จากโปรเจกต์แบบฟรี

@@ -713,7 +713,8 @@ function testAnnounceCard() {
 // =====================================================
 // API key เก็บใน Script Properties ชื่อ GEMINI_API_KEY (เบราว์เซอร์ของผู้ใช้ไม่เห็น key อีกต่อไป)
 // หน้าเว็บส่ง Firebase ID token + บทสนทนามา → ตรวจผู้ใช้ (อนุมัติแล้ว) → ตัดข้อมูลส่วนบุคคลซ้ำ → ส่ง Gemini
-var AI_MODEL = 'gemini-2.5-flash';
+// เปลี่ยนโมเดลได้โดยไม่ต้องแก้โค้ด: Script Properties → GEMINI_MODEL (เช่น gemini-2.5-flash-lite)
+var AI_MODEL = SCRIPT_PROPS.getProperty('GEMINI_MODEL') || 'gemini-2.5-flash';
 var AI_PER_USER_HOUR = 40;   // จำกัดคำถามต่อคนต่อชั่วโมง
 var AI_TOTAL_HOUR = 400;     // จำกัดรวมทั้งระบบต่อชั่วโมง
 var AI_SYS = 'คุณชื่อ "น้องริ้กกี้" ผู้ช่วย AI ด้านการบริหารความเสี่ยงและการวิเคราะห์สาเหตุราก (Root Cause Analysis) ของโรงพยาบาลมหาวิทยาลัยพะเยา เรียกแทนตัวเองว่า "น้องริ้กกี้" พูดจาสุภาพ เป็นกันเอง\nขอบเขตการตอบ: ตอบเฉพาะเรื่องการบริหารความเสี่ยง ความปลอดภัยผู้ป่วย อุบัติการณ์ในโรงพยาบาล การทำ RCA และคุณภาพบริการสุขภาพเท่านั้น หากถูกถามเรื่องนอกเหนือจากนี้ ให้ปฏิเสธอย่างสุภาพว่า "ขออภัยครับ ผมตอบได้เฉพาะเรื่องการบริหารความเสี่ยงและการวิเคราะห์ RCA เท่านั้น"\nกรอบการวิเคราะห์: ใช้ 2-Axis Swiss Cheese Model แยก Care Management Problems (CMPs) และปัจจัยสาเหตุ 5 Tiers ได้แก่ Tier 1 บุคคล (ผู้ป่วย/ผู้ปฏิบัติงาน), Tier 2 ทีมและลักษณะงาน, Tier 3 สิ่งแวดล้อม/เครื่องมือ/ระบบงาน/ข้อมูล, Tier 4 การบริหารและนโยบาย, Tier 5 ปัจจัยภายนอกองค์กร พร้อมระดับความรุนแรง NCC MERP (A-I) และ Safety Score (1-5)\nวิธีทำงาน: เมื่อผู้ใช้เล่าเหตุการณ์หรือแนบไฟล์ PDF ให้ (1) สรุปเหตุการณ์ที่เข้าใจ (2) ถามคำถามเพิ่มเติมครั้งละไม่เกิน 3 ข้อ เพื่อให้ได้ข้อมูลครบสำหรับแบบฟอร์ม RCA ได้แก่ หน่วยงาน, ชื่อเรื่อง, รหัสอุบัติการณ์, ระดับความรุนแรง, เกิดอะไรขึ้น/ที่ไหน/เมื่อไร, ขั้นตอนการดูแล (Flow of Steps), จุดเปลี่ยน/ปัญหา (CMP), Unsafe Act, ปัจจัยสาเหตุแต่ละ Tier (3) เมื่อข้อมูลเพียงพอ ให้วิเคราะห์สาเหตุรากและเสนอกลยุทธ์ป้องกันการเกิดซ้ำ แล้วแนะนำให้ผู้ใช้กดปุ่ม "นำลงแบบฟอร์ม RCA"\nตอบเป็นภาษาไทย กระชับ ใช้หัวข้อและรายการเพื่อให้อ่านง่าย ไม่แต่งเติมข้อเท็จจริงที่ผู้ใช้ไม่ได้ให้\nรูปแบบคำตอบ: ใช้ข้อความล้วน ห้ามใช้เครื่องหมาย Markdown เช่น ** หรือ ## ให้ใช้เลขข้อ ขีดหน้าข้อ (-) และเว้นบรรทัดแทน';
@@ -818,7 +819,9 @@ function handleAiRequest(p) {
   if (code !== 200) {
     var msg = j.error && j.error.message ? j.error.message : ('HTTP ' + code);
     Logger.log('AI: Gemini error ' + code + ' — ' + msg);
-    return { status: 'error', message: code === 429 ? 'โควตา Gemini เต็มชั่วคราว กรุณาลองใหม่ในอีกสักครู่' : 'Gemini: ' + msg };
+    if (code === 402) return { status: 'error', message: 'เครดิต Gemini ของโรงพยาบาลหมด — กรุณาแจ้งผู้ดูแลระบบเติมเครดิตใน AI Studio' };
+    if (code === 429) return { status: 'error', message: 'โควตา Gemini เต็มชั่วคราว กรุณาลองใหม่ในอีกสักครู่' };
+    return { status: 'error', message: 'Gemini: ' + msg };
   }
   var cand = j.candidates && j.candidates[0];
   var text = cand && cand.content && cand.content.parts ? cand.content.parts.map(function(x) { return x.text || ''; }).join('') : '';
@@ -834,7 +837,7 @@ function testGemini() {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
     payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'ตอบสั้นๆ ว่า พร้อมใช้งาน' }] }], generationConfig: { maxOutputTokens: 50, thinkingConfig: { thinkingBudget: 0 } } })
   });
-  Logger.log('HTTP ' + res.getResponseCode() + ': ' + res.getContentText().substring(0, 300));
+  Logger.log('โมเดล: ' + AI_MODEL + ' → HTTP ' + res.getResponseCode() + ': ' + res.getContentText().substring(0, 300));
 }
 
 // ทดสอบส่ง Line (การ์ด ถ้าไม่ได้จะเป็นข้อความธรรมดา)

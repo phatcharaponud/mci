@@ -89,15 +89,24 @@ function doPost(e) {
       return ContentService.createTextOutput(JSON.stringify({ status: 'ok' })).setMimeType(ContentService.MimeType.JSON);
     }
 
+    // ประกาศโพสต์ใหม่จากกระดานแลกเปลี่ยน (ต้องมาก่อนส่วนบันทึก RCA ด้านล่าง)
+    if (parsed.action === 'announce') {
+      var r = announceBoardPost(parsed.idToken, parsed.data || {});
+      return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+    }
+
     // บันทึกกำหนดการ RCA (Schedule)
     if (parsed.action === 'schedules' && parsed.data) {
       saveSchedule(parsed.data);
       return ContentService.createTextOutput(JSON.stringify({ status: 'ok', type: 'schedules' })).setMimeType(ContentService.MimeType.JSON);
     }
 
-    // ปกติ = บันทึกข้อมูล RCA
+    // ปกติ = บันทึกข้อมูล RCA (รับเฉพาะ array เท่านั้น กันคำขออื่นล้างชีต)
+    if (!Array.isArray(parsed)) {
+      return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: 'unknown request' })).setMimeType(ContentService.MimeType.JSON);
+    }
     var sheet = getOrCreateSheet();
-    var records = Array.isArray(parsed) ? parsed : [];
+    var records = parsed;
 
     // Clear old data (keep header row)
     var lastRow = sheet.getLastRow();
@@ -363,7 +372,7 @@ function buildFlexCard(c, altText) {
       body: { type: 'box', layout: 'vertical', paddingAll: '16px', contents: body },
       footer: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
         { type: 'button', style: 'primary', height: 'sm', color: c.color || '#1a5276',
-          action: { type: 'uri', label: 'เปิดระบบ RCA', uri: APP_URL } }] }
+          action: { type: 'uri', label: c.btn || 'เปิดระบบ RCA', uri: c.url || APP_URL } }] }
     }
   };
 }
@@ -491,6 +500,73 @@ function saveSchedule(schedules) {
     // กำหนดรูปแบบคอลัมน์วันที่และเวลาเป็น text เพื่อไม่ให้ Sheets แปลงเป็น Date object
     sheet.getRange(2, 4, rows.length, 2).setNumberFormat('@');
   }
+}
+
+// =====================================================
+// ===== ประชาสัมพันธ์โพสต์ใหม่จากกระดานแลกเปลี่ยน =====
+// =====================================================
+// หน้าเว็บส่ง Firebase ID token มาด้วย → ตรวจกับ Google ว่าเป็นผู้ใช้จริง (@up.ac.th)
+// และอ่านเอกสารผู้ใช้ใน Firestore ด้วยสิทธิ์ของผู้ใช้คนนั้น ต้องมีสถานะ approved จึงจะส่ง
+var FIREBASE_API_KEY = 'AIzaSyAoaSDiYzeDeQHmZVl9wMXWSXGBvuJO1i8'; // web API key สาธารณะของโปรเจกต์ (ไม่ใช่ความลับ)
+var FIREBASE_PROJECT = 'rca-up-hospital';
+var BOARD_URL = 'https://rca-up-hospital.web.app/?openExternalBrowser=1#board';
+var ANNOUNCE_PER_USER_HOUR = 5;   // จำกัดจำนวนประกาศต่อคนต่อชั่วโมง
+var ANNOUNCE_TOTAL_HOUR = 20;     // จำกัดจำนวนประกาศรวมต่อชั่วโมง
+
+function verifyFirebaseUser(idToken) {
+  if (!idToken) throw new Error('no token');
+  var res = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + FIREBASE_API_KEY, {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ idToken: idToken })
+  });
+  if (res.getResponseCode() !== 200) throw new Error('invalid token');
+  var u = (JSON.parse(res.getContentText()).users || [])[0];
+  if (!u || !/@up\.ac\.th$/i.test(u.email || '')) throw new Error('not an up.ac.th account');
+  var doc = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/projects/' + FIREBASE_PROJECT +
+    '/databases/(default)/documents/users/' + encodeURIComponent(u.localId), {
+    headers: { Authorization: 'Bearer ' + idToken }, muteHttpExceptions: true });
+  if (doc.getResponseCode() !== 200) throw new Error('user record not readable');
+  var f = JSON.parse(doc.getContentText()).fields || {};
+  var val = function(k) { return f[k] && f[k].stringValue ? f[k].stringValue : ''; };
+  if (val('status') !== 'approved') throw new Error('user not approved');
+  return { uid: u.localId, email: u.email, fullName: val('fullName') || u.email, department: val('department') };
+}
+
+function announceBoardPost(idToken, data) {
+  var user;
+  try { user = verifyFirebaseUser(idToken); } catch (e) { Logger.log('announce rejected: ' + e.message); return { status: 'error', message: 'unauthorized' }; }
+  var title = String(data.title || '').replace(/\s+/g, ' ').trim().substring(0, 150);
+  if (!title) return { status: 'error', message: 'no title' };
+  var cache = CacheService.getScriptCache();
+  // กันส่งซ้ำโพสต์เดิม และจำกัดจำนวนครั้ง
+  var postKey = 'ann_post_' + String(data.postId || title).substring(0, 100);
+  if (cache.get(postKey)) return { status: 'ok', duplicate: true };
+  var userKey = 'ann_user_' + user.uid, totalKey = 'ann_total';
+  var nUser = parseInt(cache.get(userKey) || '0', 10), nTotal = parseInt(cache.get(totalKey) || '0', 10);
+  if (nUser >= ANNOUNCE_PER_USER_HOUR || nTotal >= ANNOUNCE_TOTAL_HOUR) return { status: 'error', message: 'rate limited' };
+  cache.put(postKey, '1', 21600); cache.put(userKey, String(nUser + 1), 3600); cache.put(totalKey, String(nTotal + 1), 3600);
+
+  var when = Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm') + ' น.';
+  var cat = data.category === 'RM News' ? 'RM News' : 'RCA';
+  var author = user.fullName + (user.department ? ' · ' + user.department : '');
+  var text = '📣 ข่าวสารใหม่ จากกระดานแลกเปลี่ยน\n\n'
+    + '📌 ' + title + '\n'
+    + '🏷 หมวด: ' + cat + '\n'
+    + '🗓 วันที่แจ้ง: ' + when + '\n'
+    + '✍️ ผู้แจ้ง: ' + author + '\n\n'
+    + 'อ่านรายละเอียด: ' + BOARD_URL;
+  var ok = sendLineMessage(text, { color: '#16a085', head: '📣 ข่าวสารใหม่ จากกระดานแลกเปลี่ยน', title: title,
+    rows: [['หมวด', cat, true], ['วันที่แจ้ง', when], ['ผู้แจ้ง', author]],
+    btn: 'อ่านในระบบ RCA', url: BOARD_URL });
+  return { status: ok ? 'ok' : 'error' };
+}
+
+// ทดสอบการ์ดข่าวสาร (ไม่ตรวจผู้ใช้)
+function testAnnounceCard() {
+  sendLineMessage('ตัวอย่าง: ข่าวสารใหม่ จากกระดานแลกเปลี่ยน', { color: '#16a085', head: '📣 ข่าวสารใหม่ จากกระดานแลกเปลี่ยน',
+    title: 'ตัวอย่างหัวข้อข่าว RM News', rows: [['หมวด', 'RM News', true],
+    ['วันที่แจ้ง', Utilities.formatDate(new Date(), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm') + ' น.'], ['ผู้แจ้ง', 'ผู้ใช้ ตัวอย่าง · งานบริหารความเสี่ยง']],
+    btn: 'อ่านในระบบ RCA', url: BOARD_URL });
 }
 
 // ทดสอบส่ง Line (การ์ด ถ้าไม่ได้จะเป็นข้อความธรรมดา)

@@ -92,12 +92,26 @@ service cloud.firestore {
     }
 
     // Board posts - ผู้ใช้ที่อนุมัติแล้วอ่าน/เขียนได้
+    // ยอดผู้เข้าชม (viewers = รายการ uid): ผู้ใช้เพิ่มได้เฉพาะ uid ของตัวเอง ไม่ซ้ำ และแก้ช่องอื่นไม่ได้
+    function addsOnlyMyView() {
+      let old = resource.data.get('viewers', []);
+      let nw = request.resource.data.get('viewers', []);
+      return changed().hasOnly(['viewers']) && nw is list &&
+        nw.size() == nw.toSet().size() &&
+        nw.toSet() == old.toSet().union([request.auth.uid].toSet());
+    }
     match /posts/{postId} {
       allow read: if canUse();
-      allow create: if canUse() && request.resource.data.authorUid == request.auth.uid;
-      allow update, delete: if canUse() && (
-        resource.data.authorUid == request.auth.uid ||
-        request.auth.token.email == 'phatcharapon.ud@up.ac.th'
+      allow create: if canUse() && request.resource.data.authorUid == request.auth.uid &&
+        request.resource.data.get('viewers', []).size() == 0;
+      // เจ้าของแก้โพสต์ได้แต่แก้ยอดเข้าชมไม่ได้ / ผู้ใช้อื่นเพิ่มได้เฉพาะยอดเข้าชมของตัวเอง
+      allow update: if canUse() && (
+        isAdmin() ||
+        (resource.data.authorUid == request.auth.uid && !changed().hasAny(['viewers'])) ||
+        addsOnlyMyView()
+      );
+      allow delete: if canUse() && (
+        resource.data.authorUid == request.auth.uid || isAdmin()
       );
 
       // Replies

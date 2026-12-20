@@ -57,16 +57,18 @@ service cloud.firestore {
     function taggedCoFix() {
       return myDept() in resource.data.get('coFixDepts', []);
     }
-    // กด "เข้าร่วมแก้ไข": เพิ่มได้เฉพาะชื่อตัวเอง ในนามหน่วยงานตัวเอง และแก้ช่องอื่นไม่ได้
-    function joinsCoFixSelf() {
-      return changed().hasOnly(['coFixJoined']) && taggedCoFix() &&
-        request.resource.data.coFixJoined.diff(resource.data.get('coFixJoined', {})).affectedKeys().hasOnly([request.auth.uid]) &&
-        request.resource.data.coFixJoined[request.auth.uid].dept == myDept();
+    // กด "รับทราบและร่วมแก้ไข" ในนามหน่วยงานตัวเอง: ครั้งเดียวต่อหน่วยงาน (ทับของคนที่กดก่อนไม่ได้)
+    // บันทึกชื่อบัญชีผู้กด (uid ต้องเป็นของตัวเอง) และแก้ช่องอื่นไม่ได้
+    function acceptsCoFix() {
+      return changed().hasOnly(['coFixAccepted']) && taggedCoFix() &&
+        !(myDept() in resource.data.get('coFixAccepted', {})) &&
+        request.resource.data.coFixAccepted.diff(resource.data.get('coFixAccepted', {})).affectedKeys().hasOnly([myDept()]) &&
+        request.resource.data.coFixAccepted[myDept()].uid == request.auth.uid;
     }
-    // ผู้ที่เข้าร่วมแล้ว เขียนได้เฉพาะ "รายละเอียดเพิ่มเติม" ของหน่วยงานตัวเอง (แก้ส่วนของหน่วยงานหลักไม่ได้)
+    // หน่วยงานที่รับทราบแล้ว: ทุกคนในหน่วยงานเขียน "รายละเอียดเพิ่มเติม" ของหน่วยงานตัวเองได้ (แก้ส่วนของหน่วยงานหลักไม่ได้)
     function writesMyCoFixNote() {
       return changed().hasOnly(['coFixNotes']) && taggedCoFix() &&
-        request.auth.uid in resource.data.get('coFixJoined', {}) &&
+        myDept() in resource.data.get('coFixAccepted', {}) &&
         request.resource.data.coFixNotes.diff(resource.data.get('coFixNotes', {})).affectedKeys().hasOnly([myDept()]) &&
         request.resource.data.coFixNotes[myDept()].byUid == request.auth.uid &&
         request.resource.data.coFixNotes[myDept()].text is string &&
@@ -88,18 +90,43 @@ service cloud.firestore {
       allow create: if canUse() && (isAdmin() || request.resource.data.ownerUid == request.auth.uid);
       // เจ้าของแก้ได้ทุกช่องยกเว้นเปลี่ยนเจ้าของ / ผู้ร่วมแก้ไขแก้เนื้อหาได้ แต่เปลี่ยนเจ้าของ
       // หน่วยงานเจ้าของ หรือรายชื่อผู้ร่วมแก้ไขไม่ได้
-      // รายละเอียดและรายชื่อผู้เข้าร่วมของหน่วยงานร่วมแก้ไข เป็นของหน่วยงานนั้น เจ้าของ/ผู้ร่วมแก้ไขแก้ไม่ได้
+      // การรับทราบและรายละเอียดของหน่วยงานร่วมแก้ไข เป็นของหน่วยงานนั้น เจ้าของ/ผู้ร่วมแก้ไขแก้ไม่ได้
       allow update: if canUse() && (
         isAdmin() ||
-        (resource.data.ownerUid == request.auth.uid && !changed().hasAny(['ownerUid', 'coFixNotes', 'coFixJoined'])) ||
+        (resource.data.ownerUid == request.auth.uid && !changed().hasAny(['ownerUid', 'coFixNotes', 'coFixAccepted', 'coFixJoined'])) ||
         (request.auth.uid in resource.data.get('collaborators', []) &&
-          !changed().hasAny(['ownerUid', 'ownerEmail', 'ownerDept', 'collaborators', 'coFixNotes', 'coFixJoined'])) ||
-        joinsCoFixSelf() ||
+          !changed().hasAny(['ownerUid', 'ownerEmail', 'ownerDept', 'collaborators', 'coFixNotes', 'coFixAccepted', 'coFixJoined'])) ||
+        acceptsCoFix() ||
         writesMyCoFixNote()
       );
       allow delete: if canUse() && (
         resource.data.ownerUid == request.auth.uid || isAdmin()
       );
+    }
+
+    // ประวัติการร่วมแก้ไขของ RCA (ใครกดรับทราบ / บันทึกรายละเอียด / ระบุหรือนำหน่วยงานออก)
+    // เพิ่มได้อย่างเดียว ในชื่อตัวเอง · แก้ไขหรือลบไม่ได้ (รวมถึงผู้ดูแลระบบ) · อ่านได้ทุกคนที่เห็น RCA นั้น
+    match /rca/{rcaId}/coFixLog/{logId} {
+      function rcaDoc() {
+        return get(/databases/$(database)/documents/rca/$(rcaId)).data;
+      }
+      function canSeeRca() {
+        let r = rcaDoc();
+        return isAdmin() || r.ownerUid == request.auth.uid ||
+          request.auth.uid in r.get('collaborators', []) ||
+          r.get('ownerDept', '') == myDept() ||
+          myDept() in r.get('coFixDepts', []);
+      }
+      allow read: if canUse() && canSeeRca();
+      allow create: if canUse() &&
+        request.resource.data.keys().hasOnly(['type', 'dept', 'uid', 'name', 'at']) &&
+        request.resource.data.uid == request.auth.uid &&
+        (isAdmin() ||
+          (request.resource.data.type in ['accept', 'note'] &&
+            request.resource.data.dept == myDept() && myDept() in rcaDoc().get('coFixDepts', [])) ||
+          (request.resource.data.type in ['tag', 'untag'] &&
+            (rcaDoc().ownerUid == request.auth.uid || request.auth.uid in rcaDoc().get('collaborators', []))));
+      allow update, delete: if false;
     }
 
     // คำขอร่วมแก้ไข RCA - ใครก็ส่งคำขอได้, เจ้าของรายการ/admin อนุมัติหรือปฏิเสธ

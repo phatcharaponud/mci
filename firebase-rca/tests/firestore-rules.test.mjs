@@ -4,7 +4,7 @@
 // (ต้องตั้ง emulators.firestore.port = 8088 ใน firebase.json หรือแก้ port ด้านล่าง)
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'fs';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, arrayUnion, deleteField, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, getDocs, arrayUnion, deleteField, runTransaction, serverTimestamp, FieldPath } from 'firebase/firestore';
 const ADMIN = 'phatcharapon.ud@up.ac.th';
 const env = await initializeTestEnvironment({ projectId: 'rca-test', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8088 } });
 const as = (uid, email) => env.authenticatedContext(uid, { email: email || uid + '@up.ac.th' }).firestore();
@@ -25,6 +25,8 @@ await env.withSecurityRulesDisabled(async c => {
   await setDoc(doc(db, 'rca/RCA-001'), { title: 'ER case', ownerUid: 'er1', ownerEmail: 'er1@up.ac.th', ownerDept: 'ER', collaborators: ['ph1'] });
   await setDoc(doc(db, 'rca/RCA-002'), { title: 'Pharm case', ownerUid: 'ph1', ownerDept: 'Pharmacy', collaborators: [] });
   await setDoc(doc(db, 'settings/ai'), { geminiKey: 'k' });
+  await setDoc(doc(db, 'users/icu1'), { email: 'icu1@up.ac.th', fullName: 'ICU One', status: 'approved', role: 'user', department: 'ICU' });
+  await setDoc(doc(db, 'rca/RCA-010'), { title: 'ER co-fix case', ownerUid: 'er1', ownerDept: 'ER', mainFixDept: 'ER', collaborators: [], coFixDepts: ['Pharmacy'] });
   await setDoc(doc(db, 'posts/p1'), { title: 'x', authorUid: 'er1' });
 });
 const adm = as('admin', ADMIN), er1 = as('er1'), er2 = as('er2'), ph1 = as('ph1'), pend = as('pend'), rej = as('rej'), nu = as('newbie');
@@ -84,6 +86,32 @@ await t('โพสต์ในชื่อตัวเอง', true, () => setDo
 await t('โพสต์ปลอมเป็นคนอื่น', false, () => setDoc(doc(er1, 'posts/p3'), { title: 't', authorUid: 'er2' }));
 await t('ผู้ไม่อนุมัติอ่านกระดาน', false, () => getDocs(collection(nu, 'posts')));
 await t('เจ้าของโพสต์ทำเครื่องหมายประกาศแล้ว', true, () => updateDoc(doc(er1, 'posts/p1'), { lineAnnouncedAt: serverTimestamp() }));
+console.log('rca: หน่วยงานร่วมแก้ไข (co-fix)');
+{
+  const icu1 = as('icu1');
+  const R = 'rca/RCA-010';
+  const note = (who, dept, extra) => ({ text: 'มาตรการของ ' + dept, byUid: who, byName: who, at: '2026-12-20', ...(extra || {}) });
+  await t('หน่วยงานที่ถูกระบุอ่านรายการได้', true, () => getDoc(doc(ph1, R)));
+  await t('query ตามหน่วยงานร่วมแก้ไข', true, () => getDocs(query(collection(ph1, 'rca'), where('coFixDepts', 'array-contains', 'Pharmacy'))));
+  await t('หน่วยงานที่ไม่ถูกระบุอ่านไม่ได้', false, () => getDoc(doc(icu1, R)));
+  await t('ยังไม่เข้าร่วม เขียนรายละเอียด', false, () => updateDoc(doc(ph1, R), new FieldPath('coFixNotes', 'Pharmacy'), note('ph1', 'Pharmacy')));
+  await t('หน่วยงานอื่นกดเข้าร่วม', false, () => updateDoc(doc(icu1, R), new FieldPath('coFixJoined', 'icu1'), { name: 'ICU', dept: 'ICU' }));
+  await t('เข้าร่วมแทนคนอื่น', false, () => updateDoc(doc(ph1, R), new FieldPath('coFixJoined', 'ph2'), { name: 'x', dept: 'Pharmacy' }));
+  await t('เข้าร่วมโดยแอบอ้างหน่วยงานอื่น', false, () => updateDoc(doc(ph1, R), new FieldPath('coFixJoined', 'ph1'), { name: 'Pharm', dept: 'ER' }));
+  await t('กดเข้าร่วมแก้ไข (ชื่อตัวเอง หน่วยงานตัวเอง)', true, () => updateDoc(doc(ph1, R), new FieldPath('coFixJoined', 'ph1'), { name: 'Pharm', dept: 'Pharmacy', at: '2026-12-20' }));
+  await t('เขียนรายละเอียดของหน่วยงานตัวเอง', true, () => updateDoc(doc(ph1, R), new FieldPath('coFixNotes', 'Pharmacy'), note('ph1', 'Pharmacy')));
+  await t('เขียนรายละเอียดของหน่วยงานหลัก/อื่น', false, () => updateDoc(doc(ph1, R), new FieldPath('coFixNotes', 'ER'), note('ph1', 'ER')));
+  await t('ผู้เข้าร่วมแก้เนื้อหาหลัก', false, () => updateDoc(doc(ph1, R), { title: 'hack' }));
+  await t('ผู้เข้าร่วมแก้รายละเอียดพร้อมเนื้อหาหลัก', false, () => updateDoc(doc(ph1, R), new FieldPath('coFixNotes', 'Pharmacy'), note('ph1', 'Pharmacy'), 'title', 'hack'));
+  await t('ผู้เข้าร่วมเปลี่ยนรายชื่อหน่วยงานร่วม', false, () => updateDoc(doc(ph1, R), { coFixDepts: ['Pharmacy', 'ICU'] }));
+  await t('รายละเอียดแอบอ้างผู้เขียน', false, () => updateDoc(doc(ph1, R), new FieldPath('coFixNotes', 'Pharmacy'), note('er1', 'Pharmacy')));
+  await t('รายละเอียดยาวเกิน 5000 ตัวอักษร', false, () => updateDoc(doc(ph1, R), new FieldPath('coFixNotes', 'Pharmacy'), note('ph1', 'Pharmacy', { text: 'x'.repeat(5001) })));
+  await t('เจ้าของแก้รายละเอียดของหน่วยงานร่วม', false, () => updateDoc(doc(er1, R), new FieldPath('coFixNotes', 'Pharmacy'), note('er1', 'Pharmacy')));
+  await t('เจ้าของลบผู้เข้าร่วม', false, () => updateDoc(doc(er1, R), { coFixJoined: {} }));
+  await t('เจ้าของบันทึกแบบฟอร์ม (merge ไม่มีช่อง co-fix)', true, () => setDoc(doc(er1, R), { title: 'ER co-fix case v2', whatHappened: 'x' }, { merge: true }));
+  await t('เจ้าของเพิ่มหน่วยงานร่วมแก้ไข', true, () => updateDoc(doc(er1, R), { coFixDepts: ['Pharmacy', 'ICU'] }));
+  await t('Admin แก้รายละเอียดหน่วยงานร่วม', true, () => updateDoc(doc(adm, R), new FieldPath('coFixNotes', 'ICU'), note('admin', 'ICU')));
+}
 console.log('posts: ยอดผู้เข้าชม');
 await t('เข้าชมโพสต์ (เพิ่ม uid ตัวเอง)', true, () => updateDoc(doc(er2, 'posts/p1'), { viewers: arrayUnion('er2') }));
 await t('เข้าชมซ้ำ (arrayUnion ไม่เพิ่ม)', true, () => updateDoc(doc(er2, 'posts/p1'), { viewers: arrayUnion('er2') }));

@@ -52,24 +52,50 @@ service cloud.firestore {
     //              รายการที่ได้รับอนุมัติให้ร่วมแก้ไข / ผู้ดูแลระบบเห็นทั้งหมด
     // หมายเหตุ: ฝั่งเว็บต้อง query ด้วยเงื่อนไขที่ตรงกับกติกานี้ (where ownerDept / ownerUid /
     //          collaborators) มิฉะนั้น Firestore จะปฏิเสธทั้ง query
+    // ===== หน่วยงานร่วมแก้ไข (co-fix) =====
+    // หน่วยงานของผู้ใช้ถูกระบุใน coFixDepts ของรายการนี้
+    function taggedCoFix() {
+      return myDept() in resource.data.get('coFixDepts', []);
+    }
+    // กด "เข้าร่วมแก้ไข": เพิ่มได้เฉพาะชื่อตัวเอง ในนามหน่วยงานตัวเอง และแก้ช่องอื่นไม่ได้
+    function joinsCoFixSelf() {
+      return changed().hasOnly(['coFixJoined']) && taggedCoFix() &&
+        request.resource.data.coFixJoined.diff(resource.data.get('coFixJoined', {})).affectedKeys().hasOnly([request.auth.uid]) &&
+        request.resource.data.coFixJoined[request.auth.uid].dept == myDept();
+    }
+    // ผู้ที่เข้าร่วมแล้ว เขียนได้เฉพาะ "รายละเอียดเพิ่มเติม" ของหน่วยงานตัวเอง (แก้ส่วนของหน่วยงานหลักไม่ได้)
+    function writesMyCoFixNote() {
+      return changed().hasOnly(['coFixNotes']) && taggedCoFix() &&
+        request.auth.uid in resource.data.get('coFixJoined', {}) &&
+        request.resource.data.coFixNotes.diff(resource.data.get('coFixNotes', {})).affectedKeys().hasOnly([myDept()]) &&
+        request.resource.data.coFixNotes[myDept()].byUid == request.auth.uid &&
+        request.resource.data.coFixNotes[myDept()].text is string &&
+        request.resource.data.coFixNotes[myDept()].text.size() <= 5000;
+    }
+
     match /rca/{rcaId} {
       // resource == null: ตรวจว่าเลขเอกสารว่างไหม ตอนจองเลข RCA ใหม่ (ไม่เห็นข้อมูลใด ๆ)
+      // หน่วยงานที่ถูกระบุให้ร่วมแก้ไข (coFixDepts) เห็นรายการนี้ด้วย
       allow read: if canUse() && (
         resource == null ||
         isAdmin() ||
         resource.data.ownerUid == request.auth.uid ||
         request.auth.uid in resource.data.get('collaborators', []) ||
-        resource.data.ownerDept == myDept()
+        resource.data.ownerDept == myDept() ||
+        taggedCoFix()
       );
       // สร้างใหม่ได้เฉพาะในชื่อตัวเอง
       allow create: if canUse() && (isAdmin() || request.resource.data.ownerUid == request.auth.uid);
       // เจ้าของแก้ได้ทุกช่องยกเว้นเปลี่ยนเจ้าของ / ผู้ร่วมแก้ไขแก้เนื้อหาได้ แต่เปลี่ยนเจ้าของ
       // หน่วยงานเจ้าของ หรือรายชื่อผู้ร่วมแก้ไขไม่ได้
+      // รายละเอียดและรายชื่อผู้เข้าร่วมของหน่วยงานร่วมแก้ไข เป็นของหน่วยงานนั้น เจ้าของ/ผู้ร่วมแก้ไขแก้ไม่ได้
       allow update: if canUse() && (
         isAdmin() ||
-        (resource.data.ownerUid == request.auth.uid && !changed().hasAny(['ownerUid'])) ||
+        (resource.data.ownerUid == request.auth.uid && !changed().hasAny(['ownerUid', 'coFixNotes', 'coFixJoined'])) ||
         (request.auth.uid in resource.data.get('collaborators', []) &&
-          !changed().hasAny(['ownerUid', 'ownerEmail', 'ownerDept', 'collaborators']))
+          !changed().hasAny(['ownerUid', 'ownerEmail', 'ownerDept', 'collaborators', 'coFixNotes', 'coFixJoined'])) ||
+        joinsCoFixSelf() ||
+        writesMyCoFixNote()
       );
       allow delete: if canUse() && (
         resource.data.ownerUid == request.auth.uid || isAdmin()
